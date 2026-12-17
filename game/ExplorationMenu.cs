@@ -143,15 +143,27 @@ public partial class Expedition
             _preferences.Save();
         }, name: "LockSceneryMode", tip: "Prevent V from changing scenery mode");
 
+        StoneUi.BarButton(viewPanel, $"{GameText.T("Portraits")}: {ArtModeLabel(_artworkPortraits)}", 18, 150, modeBtnW, 32, () =>
+        {
+            SetArtworkPortraits(_artworkPortraits == Artwork.Redrawn ? _lastClassicPortraits : Artwork.Redrawn);
+            OpenExplorationMenu();
+        }, name: "ViewPortraitsMode", fontSize: 13, translate: false,
+            tip: "Switch character portraits between New and Classic");
+        StoneUi.CheckBox(viewPanel, "Lock", 18 + modeBtnW + 8, 150, lockW, 32, _preferences.LockArtworkPortraits, on =>
+        {
+            _preferences.LockArtworkPortraits = on;
+            _preferences.Save();
+        }, name: "LockPortraitsMode", tip: "Prevent B from changing portraits");
+
         int pixW = Math.Clamp(innerRightW / 3, 108, 136);
         int worldBtnW = innerRightW - pixW - colGap;
-        StoneUi.BarButton(viewPanel, $"{GameText.T("Switch unlocked")} · {artKey}", 18, 150, worldBtnW, 30, () =>
+        StoneUi.BarButton(viewPanel, $"{GameText.T("Switch unlocked")} · {artKey}", 18, 186, worldBtnW, 30, () =>
         {
             ToggleArtwork(allowInPage: true);
             OpenExplorationMenu();
         }, name: "ViewWorldMode", fontSize: 12, translate: false,
             tip: "Toggle New / Classic for all unlocked modes (B)");
-        StoneUi.BarButton(viewPanel, "Pixels · P", 18 + worldBtnW + colGap, 150, pixW, 30, () =>
+        StoneUi.BarButton(viewPanel, "Pixels · P", 18 + worldBtnW + colGap, 186, pixW, 30, () =>
         {
             ToggleClassicPixels(allowInPage: true);
             OpenExplorationMenu();
@@ -161,8 +173,8 @@ public partial class Expedition
         if (_preferences.EffectiveDevTools)
         {
             // DEV Section below View
-            StoneUi.Heading(viewPanel, "Dev", 18, 190, innerRightW, 22, 14, StoneUi.Amber);
-            StoneUi.Rule(viewPanel, 18, 214, innerRightW);
+            StoneUi.Heading(viewPanel, "Dev", 18, 224, innerRightW, 22, 14, StoneUi.Amber);
+            StoneUi.Rule(viewPanel, 18, 248, innerRightW);
 
             (string Label, string Name, Action Run, bool Enabled, string? Tip)[] devTools =
             [
@@ -177,15 +189,15 @@ public partial class Expedition
             {
                 var d = devTools[i];
                 int bx = 18 + (i % 2) * (dBtnW + colGap);
-                int by = 222 + (i / 2) * 40;
+                int by = 256 + (i / 2) * 40;
                 StoneUi.BarButton(viewPanel, d.Label, bx, by, dBtnW, 34, d.Run,
                     name: d.Name, disabled: !d.Enabled, tip: d.Tip, fontSize: 13);
             }
-            statusY = 306;
+            statusY = 338;
         }
         else
         {
-            statusY = 192;
+            statusY = 226;
         }
 
         var statusWell = StoneUi.Well(viewPanel, 18, statusY, innerRightW, Math.Max(56, mainH - statusY - 14));
@@ -425,6 +437,44 @@ public partial class Expedition
         if (dev)
             StoneUi.BarButton(panel, "Console   F11", 18, ph - 56, 164, 38, OpenConsole);
         StoneUi.BarButton(panel, "Keybindings", dev ? 192 : 18, ph - 56, 164, 38, () => OpenOptions(initialTab: 2), name: "OpenKeybindings", accent: true);
+
+        const int linkFontSize = 12;
+        var repoLink = new Button
+        {
+            Name = "InfoGithubLink",
+            Text = TitleMenu.ProjectRepoLabel,
+            FocusMode = FocusModeEnum.None,
+            MouseDefaultCursorShape = CursorShape.PointingHand,
+            Alignment = HorizontalAlignment.Right,
+            TooltipText = TitleMenu.ProjectRepoUrl
+        };
+        panel.AddChild(repoLink);
+        repoLink.AddThemeFontSizeOverride("font_size", linkFontSize);
+        int linkW = Math.Max(316, Mathf.CeilToInt(repoLink.GetThemeFont("font").GetStringSize(TitleMenu.ProjectRepoLabel, HorizontalAlignment.Left, -1, linkFontSize).X) + 18);
+        int footerLeftEnd = (dev ? 192 : 18) + 164 + 12;
+        bool linkInFooter = pw - 98 - 14 - footerLeftEnd >= linkW;
+        int linkX = linkInFooter ? pw - 114 - linkW : pw - 20 - linkW;
+        int linkY = linkInFooter ? ph - 51 : 13;
+        repoLink.Position = new Vector2(linkX, linkY);
+        repoLink.Size = new Vector2(linkW, 28);
+        repoLink.AddThemeColorOverride("font_color", StoneUi.Amber);
+        repoLink.AddThemeColorOverride("font_hover_color", StoneUi.Ivory);
+        repoLink.AddThemeColorOverride("font_pressed_color", StoneUi.Ivory);
+        repoLink.AddThemeColorOverride("font_focus_color", StoneUi.Ivory);
+        var linkHover = new StyleBoxFlat
+        {
+            BgColor = new Color(0, 0, 0, 0),
+            BorderColor = StoneUi.Amber,
+            BorderWidthBottom = 1,
+            ContentMarginLeft = 4,
+            ContentMarginRight = 4
+        };
+        repoLink.AddThemeStyleboxOverride("normal", StoneUi.EmptyStyle);
+        repoLink.AddThemeStyleboxOverride("hover", linkHover);
+        repoLink.AddThemeStyleboxOverride("pressed", linkHover);
+        repoLink.AddThemeStyleboxOverride("focus", linkHover);
+        repoLink.Pressed += () => OS.ShellOpen(TitleMenu.ProjectRepoUrl);
+
         StoneUi.ActionTile(panel, pw - 98, ph - 64, 80, 52, StoneUi.UiIcon("exit"),
             "Return", ReturnFromMenuPage, hover, name: "Leave", shortcut: "Esc");
     }
@@ -460,7 +510,7 @@ public partial class Expedition
             bool active = id == _formationMember;
             var b = StoneUi.BarButton(panel, "", 20 + index++ * (mW + mGap), 86, mW, 68, () => { _formationMember = id; OpenFormation(); },
                 name: "FormationMember" + id, accent: active, tip: GameText.F($"Select {member.Title}"), translate: false);
-            Picture(b, MemberPortrait(id, RestoredArtwork), (mW - 34) / 2, 5, 34, 36);
+            Picture(b, MemberPortrait(id, PortraitsRedrawn), (mW - 34) / 2, 5, 34, 36);
             StoneUi.Body(b, member.Title, 4, 44, mW - 8, 20, 12, active ? StoneUi.Amber : StoneUi.Ivory,
                 wrap: false, translate: false, align: HorizontalAlignment.Center);
         }
@@ -495,7 +545,7 @@ public partial class Expedition
 
             if (id != 0)
             {
-                Picture(b, MemberPortrait(id, RestoredArtwork), (cellW - 38) / 2, Math.Max(6, (cellH - 60) / 2), 38, 40);
+                Picture(b, MemberPortrait(id, PortraitsRedrawn), (cellW - 38) / 2, Math.Max(6, (cellH - 60) / 2), 38, 40);
                 StoneUi.Body(b, party.Describe(id).Title, 4, cellH - 24, cellW - 8, 20, 12,
                     isSelected ? StoneUi.Amber : StoneUi.Ivory, wrap: false, translate: false, align: HorizontalAlignment.Center);
             }

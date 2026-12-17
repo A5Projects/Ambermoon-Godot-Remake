@@ -76,6 +76,17 @@ internal sealed class SceneLighting
         _env=env; _sun=sun; _skyFill=skyFill; _environment=environment; _painted=painted;
         _darkMood=IsDarkMap(environment,mapName,mapId);
         _sky=env.Sky?.SkyMaterial as ShaderMaterial;
+        if (environment != "Outdoor")
+        {
+            // Interior environments must never sample BackgroundColor as an outdoor sky dome in SDFGI.
+            _env.SdfgiReadSkyLight=false;
+            if (_darkMood)
+            {
+                _env.BackgroundMode=Godot.Environment.BGMode.Color;
+                _env.BackgroundColor=Colors.Black;
+                _env.BackgroundEnergyMultiplier=0f;
+            }
+        }
         _carried=new OmniLight3D{Name="PartyLight",LightColor=new Color("#ffc88a"),Visible=false,
             Position=new Vector3(0,.035f,.03f),OmniAttenuation=1.08f,LightSpecular=.30f,
             ShadowEnabled=true,ShadowBias=.06f,ShadowNormalBias=.45f,ShadowBlur=1.6f};
@@ -230,17 +241,23 @@ internal sealed class SceneLighting
         if (!wasGi && wantGi) OnGiActivated?.Invoke();
         if (wantGi)
         {
+            // Dungeon floor/ceiling planes have CastShadow=Off, so SDFGI MUST NOT sample
+            // BackgroundColor as sky light, and bounce feedback must stay <= 0.50 to avoid
+            // runaway light accumulation across rooms.
+            _env.SdfgiReadSkyLight=false;
             _env.SdfgiUseOcclusion=true;
+            _env.SdfgiYScale=Godot.Environment.SdfgiyScale.Scale50Percent;
             _env.SdfgiMinCellSize=0.14f;
             _env.SdfgiCascades=4;
-            _env.SdfgiEnergy=0.90f;
-            _env.SdfgiBounceFeedback=0.58f;
+            _env.SdfgiEnergy=0.80f;
+            _env.SdfgiBounceFeedback=0.38f;
             _env.SsilRadius=1.10f;
-            _env.SsilIntensity=0.60f;
+            _env.SsilIntensity=0.55f;
         }
 
         if (outdoors)
         {
+            _env.BackgroundEnergyMultiplier=1f;
             if (_painted)
             {
                 _env.AmbientLightSource=Godot.Environment.AmbientSource.Sky;
@@ -304,6 +321,10 @@ internal sealed class SceneLighting
         }
         else if (_painted ? _darkMood : cave)
         {
+            _env.SdfgiReadSkyLight=false;
+            _env.BackgroundMode=Godot.Environment.BGMode.Color;
+            _env.BackgroundColor=Colors.Black;
+            _env.BackgroundEnergyMultiplier=0f;
             _env.AmbientLightSource=Godot.Environment.AmbientSource.Color;
             _env.ReflectedLightSource=Godot.Environment.ReflectionSource.Disabled;
             bool playerLit = frame.Level > 0;
@@ -355,6 +376,13 @@ internal sealed class SceneLighting
         else
         {
             // Architectural interiors (Baron's Palace, temples, towers, libraries)
+            _env.SdfgiReadSkyLight=false;
+            if (_painted)
+            {
+                _env.BackgroundMode=Godot.Environment.BGMode.Color;
+                _env.BackgroundColor=new Color("#1e1a16");
+                _env.BackgroundEnergyMultiplier=0f;
+            }
             _env.AmbientLightSource=Godot.Environment.AmbientSource.Color;
             _env.ReflectedLightSource=Godot.Environment.ReflectionSource.Disabled;
             _env.AmbientLightColor=_painted ? new Color("#eadac4") : Colors.White;

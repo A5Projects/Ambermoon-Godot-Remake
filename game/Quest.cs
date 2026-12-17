@@ -105,13 +105,13 @@ public sealed partial class Quest
 
     // The disk strings are uppercase, with ^ for paragraph breaks and ~SELF~ for the player.
     internal int PortraitIndex(int id)=>Vitals.Get(id)?.Development is {Portrait:>=0} d?d.Portrait:Party.Describe(id).PortraitIndex;
-    internal string MemberPortrait(int id,bool redrawn)
+    internal bool IsMemberDead(int id)
     {
-        int p = PortraitIndex(id);
-        if (redrawn && id == 1 && p == 2) return "res://art/house/redrawn_hero.png";
-        if (redrawn && p == 84) return "res://art/party/redrawn_valdyn.png";
-        return Companion.PortraitPath(p);
+        var v=Vitals.Current(id);
+        return v.Hp<=0 || (v.Conditions&(CombatCondition.DeadCorpse|CombatCondition.DeadAshes|CombatCondition.DeadDust))!=0;
     }
+    internal string MemberPortrait(int id,bool redrawn)=>
+        IsMemberDead(id) ? Companion.DeadPortraitPath(redrawn) : Companion.PortraitPath(PortraitIndex(id),redrawn);
 
     internal string FormatText(string source)=>Typeset(source,Party.Describe(Party.Members[0]),Party.Describe(Party.TextLeader));
     internal static string Typeset(string source,Companion? self=null,Companion? leader=null)

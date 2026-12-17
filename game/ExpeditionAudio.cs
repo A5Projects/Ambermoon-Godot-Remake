@@ -45,6 +45,8 @@ internal partial class ExpeditionAudio : Node
         return player;
     }
 
+    internal void ResetMapMusic() => _map = -1;
+
     internal void Update(int map, Vector2 feet, string page, bool flying)
     {
         if (map != _map || flying != _flying)
@@ -60,7 +62,7 @@ internal partial class ExpeditionAudio : Node
                 _airborne = place.Surface && flying;
                 int cue = _airborne ? 25 : place.Surface ? 14 : place.Song;
                 // Zero and 255 retain the previous song in interiors with no cue.
-                PlaySong(cue is > 0 and < 255 ? cue : Song == 0 ? 14 : Song);
+                PlaySong(cue is > 0 and < 255 ? cue : Song is 0 or Expedition.GameOverSong ? 14 : Song);
             }
         }
         if (_page != page) PlayEffect("page");

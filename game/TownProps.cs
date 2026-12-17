@@ -99,7 +99,9 @@ internal sealed class TownProps
             var position=new Vector3(x+part.X/Units,a.Floor?Mathf.Clamp(part.Z,1,340)/Units:top*wallHeight/ReferenceHeight-h*.5f,z+1-part.Y/Units);
             var native=WorldAtlas.Texture("Original/"+a.File,true);
             var twice=WorldAtlas.Texture("Classic2x/"+a.File,true);
-            var painted=WorldAtlas.Texture("Redrawn/"+a.File,true);
+            string painting="res://art/world/surfaces/"+(a.File.StartsWith("textures/") ? a.File[9..] : a.File);
+            var painted=ResourceLoader.Exists(painting)
+                ? GD.Load<Texture2D>(painting) : WorldAtlas.Texture("Redrawn/"+a.File,true);
             var sprite=Sprite(_scenery,"",a,position,w,h,i,native);
             _drawings.Add((sprite,native,twice,painted,w,h,Math.Max(1,a.Frames)));
             if (a.Solid)

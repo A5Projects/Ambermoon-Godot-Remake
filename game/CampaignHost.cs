@@ -97,9 +97,11 @@ public partial class CampaignHost : Control
         var menu=new TitleMenu(preferences,Enter) {Name="TitleMenu"};
         AddChild(menu);
 
-        bool Enter(TitleMenu menu,NativeSlot? slot)
+        bool Enter(TitleMenu menu,NativeSlot? slot,HeroAppearance? hero)
         {
-            var state=slot==null ? NativeSave.InitialCheckpoint() : PortableSaves.Read(slot.Directory);
+            var state=slot==null
+                ? (hero!=null ? NativeSave.InitialCheckpoint() with { HeroAppearance=hero } : NativeSave.InitialCheckpoint())
+                : PortableSaves.Read(slot.Directory);
             var game=CreateJourney(state,preferences);
             if (game==null)
             {

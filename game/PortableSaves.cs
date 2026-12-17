@@ -89,14 +89,27 @@ public partial class Expedition
         }
     }
 
-    internal NativeSlot? QuickLoadSlot() => _quickSlot != null && Directory.Exists(_quickSlot.Directory) ?
-        _quickSlot : PortableSaves.Latest();
+    internal NativeSlot? QuickOrAutoLoadSlot() =>
+        NativeSaveSlots.FindSlot(PortableSaves.Folder, NativeSaveSlots.QuicksaveSlot)
+        ?? NativeSaveSlots.FindSlot(PortableSaves.Folder, NativeSaveSlots.AutosaveSlot);
+
+    internal NativeSlot? QuickLoadSlot() =>
+        QuickOrAutoLoadSlot()
+        ?? (_quickSlot != null && Directory.Exists(_quickSlot.Directory) ? _quickSlot : null)
+        ?? PortableSaves.Latest();
 
     internal void QuickSaveNative()
     {
         var state = Checkpoint.Capture(this);
-        var saved = _quickSlot is { Number: <= 30 } && Directory.Exists(_quickSlot.Directory) ?
-            NativeSaveSlots.Replace(state, _quickSlot) : NativeSaveSlots.Export(state, PortableSaves.Folder);
+        var saved = NativeSaveSlots.SaveQuick(state, PortableSaves.Folder);
         RememberLocalSlot(saved);
+    }
+
+    internal NativeSlot AutoSaveNative()
+    {
+        var state = Checkpoint.Capture(this);
+        var saved = NativeSaveSlots.SaveAuto(state, PortableSaves.Folder);
+        if (_quickSlot == null || !Directory.Exists(_quickSlot.Directory)) _quickSlot = saved;
+        return saved;
     }
 }

@@ -126,12 +126,18 @@ public partial class RouteCheck
         }
         Check(attempt.Outcome==CombatOutcome.Defeat,"Reg defeats the party on Original when it gives no orders");
         CombatClick("CombatContinue"); await Frames(2);
+        Check(g.Page=="game-over" && g.Sound.Song==Expedition.GameOverSong && !q.Events.CharacterHidden(280,5,true) && !q.Spoils.OnMap(280).Any(),
+            "Combat defeat opens the Game Over screen with song 32 and leaves Reg alive");
+        await Capture("game-over-combat");
         await Tap(Key.F10); await Tap(Key.Escape);
-        Check(g.Page=="combat-defeat" && !q.Events.CharacterHidden(280,5,true) && !q.Spoils.OnMap(280).Any(),
-            "Closing settings after defeat returns to Retry with Reg still alive");
-        await Tap(Key.Enter);
+        Check(g.Page=="game-over" && g.Sound.Song==Expedition.GameOverSong,
+            "Closing settings from Game Over returns cleanly to Game Over with song 32 still playing");
+        await Tap(Key.F9); await Frames(2);
+        Check(g.Page=="" && !g.CombatActive && g.Sound.Song!=Expedition.GameOverSong && !q.Events.EventDisabled(280,9) && !q.Spoils.OnMap(280).Any(),
+            "Quick Load (F9) from Game Over reloads the pre-fight Quicksave and restores map music");
+        await Ambush();
         Check(g.ActiveBattle?.Round==1 && g.ActiveBattle.Units.Where(u=>!u.Enemy).All(u=>(u.Hp,u.Sp)==startingVitals[u.Id]),
-            "Retry restores the health and spell points carried into the actual encounter");
+            "Re-entering the ambush after Quick Load carries full starting health and spell points");
         await RescueDifficulty(CombatDifficulty.Story);
         Check(g.ActiveBattle!.GroupId==30 && !g.ActiveBattle.GodMode,"Fight Reg’s own four-monster group in the cave");
         await Capture("reg-battle");

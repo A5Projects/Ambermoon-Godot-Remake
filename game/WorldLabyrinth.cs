@@ -78,9 +78,9 @@ internal partial class WorldLabyrinth : Node3D
             int i=_map.Index(cell);
             if (_map.Kind[i]==1) AddGroup(cell,_map.Element[i],true);
             if (Wall(cell) is not {} wall || wall.Texture==null) continue;
-            // A passable internal door is one jamb down the middle of the
-            // opening. Rendering both opposite tile edges makes a second door.
-            if (wall.AutomapType is "DoorOpen" or "Door" && (wall.AllowedCollisionClasses&1)!=0)
+            // A passable internal door or transparent archway/web is one plane down the middle of the
+            // opening. Rendering both opposite tile edges makes a double-face "airlock" gap.
+            if ((wall.AutomapType is "DoorOpen" or "Door" || wall.Transparent) && (wall.AllowedCollisionClasses&1)!=0)
             {
                 bool passNS=Passable(cell+Vector2I.Up) && Passable(cell+Vector2I.Down);
                 bool passEW=Passable(cell+Vector2I.Left) && Passable(cell+Vector2I.Right);

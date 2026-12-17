@@ -96,18 +96,32 @@ try {
         Copy-Item -Recurse -Force -LiteralPath (Join-Path $PSScriptRoot 'notices') -Destination $releaseDir
 
         $releaseReadme = @"
-AMBERMOON GODOT REMAKE v0.1.0 (Godot 4.7.2 .NET — Advanced 1.33 Campaign)
-=========================================================================
+AMBERMOON GODOT REMAKE v0.2.0 (Beta) — Godot 4.7.2 .NET / Advanced 1.33 Campaign
+================================================================================
 https://github.com/A5Projects/Ambermoon-Godot-Remake
+
+BETA NOTICE
+-----------
+This is very much a BETA version, although feature complete. Feel free to report
+issues, bugs and ideas at:
+  https://github.com/A5Projects/Ambermoon-Godot-Remake/issues
+At least the first two will quickly be checked and addressed.
+
+This is the next step from my previous, up-to-date Ambermoon Immersive Edition —
+an extended version based on Ambermoon.net. It is not a beta version and is a
+very good way to experience the game in a somewhat modernized way:
+  https://github.com/A5Projects/Ambermoon.net/tree/main
 
 HOW TO PLAY
 -----------
 Run Ambermoon.exe. Keep the adjacent data_Ambermoon_windows_x86_64 folder beside
-the executable — it contains the managed game assembly and self-contained .NET
+the executable — it contains the managed game assembly and self-contained .NET 8
 runtime.
 
 On launch, choose English or Deutsch. Your selection is remembered automatically
-and opens the title menu over the original Lyramion panorama.
+and opens the floating title menu over the original Lyramion panorama, where you
+can create your hero (name, gender, and 18 portraits with optional HD portraits)
+or continue / load an existing journey.
 
 KEY CONTROLS (all remappable in Esc -> Settings -> Keybindings)
 ---------------------------------------------------------------
@@ -117,16 +131,18 @@ KEY CONTROLS (all remappable in Esc -> Settings -> Keybindings)
   Space / Enter      Interact, talk, open chest/door, or confirm
   Right Mouse        Context menu for nearby interactions
   X (hold) / C       Free mouse cursor in first-person views
-  Tab / Middle Mouse Action wheel (radial quick menu)
+  Tab / Middle Mouse Centered action wheel (radial quick menu)
   H / Num 1-9        Toggle / use bottom-right 9-block quick action HUD
   I / F8             Inventory & character sheet / Party & formation
   Alt+1 - Alt+6      Open party member 1-6 inventory directly
+  Right-click - / +  Jump straight to Min (1) or Max in Trade / Chest / Drop /
+                     Gold & Ration quantity pickers
   J (or F7)          Quest journal
   M / G              Local automap (3D towns & dungeons) / Fast travel points
-  R / 5              Camp & rest / Wait hours
+  R / 5              Camp (magic & spell scrolls always available) / Wait hours
   T                  Board or dismount transport
-  F5 / Ctrl+S        Quicksave
-  F9                 Quickload (works during exploration or combat)
+  F5 / Ctrl+S        Quicksave (dedicated top-pinned Quicksave slot)
+  F9                 Quickload (works in exploration, combat, and Game Over)
   U                  Toggle Auto-Battle in combat
   F10 / Esc          Party menu, Save/Load, Settings, or Close
   F12                Save screenshot to screenshots/
@@ -136,9 +152,13 @@ GRAPHICS & PERFORMANCE SWITCHES
   B                  Toggle Redrawn HD artwork vs Classic artwork in place
   P                  Switch Classic mode between Classic 2x and Original pixels
   V                  Toggle 3D scenery sprites between New 2D and Classic 2D
+  Escape menu locks  Toggle and lock 2D, 3D, Scenery, and Portraits independently
   Settings -> Display -> Dungeon GI:
                      High (SDFGI) enables dynamic dungeon bounce lighting (default);
                      Standard uses lighter clustered firelight for mid-range GPUs.
+  Settings -> Gameplay -> Autosave:
+                     Configure automatic exploration saves (Off / 10 / 20 / 30 min;
+                     default 10 min).
 
 DEVELOPER TOOLS & CONSOLE (OPT-IN)
 ----------------------------------
@@ -152,9 +172,12 @@ unlock the Escape-menu Dev panel and hotkeys:
 
 PORTABLE SAVES & AMBERMOON.NET COMPATIBILITY
 --------------------------------------------
-Saves are stored in native Ambermoon.net Advanced format beside Ambermoon.exe:
+Saves are stored in native Ambermoon.net Advanced 1.33 format beside Ambermoon.exe:
   Saves/advanced_english/Save.XX
   Saves/advanced_german/Save.XX
+Manual saves use Save.01-Save.28; dedicated Quicksave (Save.29) and Autosave
+(Save.30) are pinned at the top of every Save/Load list without overwriting
+manual slots, and remain 100% readable in Ambermoon.net.
 If the game folder is read-only (e.g. Program Files), saves and screenshots
 automatically fall back to %APPDATA%\Ambermoon Godot Port\.
 

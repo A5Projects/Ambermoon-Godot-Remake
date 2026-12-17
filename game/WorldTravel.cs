@@ -209,7 +209,7 @@ public partial class Expedition
             showFundsInTopBar: false,
             onResize: () => _inventorySheet?.Refit());
         var veil = _veil;
-        opened = InventoryScreen.Open(stage, Journal.Vitals.InventoryFor(id), RestoredArtwork, ClosePage,
+        opened = InventoryScreen.Open(stage, Journal.Vitals.InventoryFor(id), PortraitsRedrawn, ClosePage,
             Journal, MapId, OpenMemberPage, sheet, fn => _subEscape = fn, hoverHost: hover,
             onChanged: () => { if (inCombat) SyncCombatMemberInventory(id); RefreshParty(); },
             inCombat: inCombat,
@@ -274,7 +274,8 @@ public partial class Expedition
         var opened = TradeScreen.OpenChest(stage, Journal.Inventory, chestId, ClosePage, removable,
             Journal.Vitals.InventoryFor(SelectedMemberId), stock, update,
             hoverHost: hover,
-            onFundsChanged: RefreshParty);
+            onFundsChanged: RefreshParty,
+            setSubEscape: fn => _subEscape = fn);
         if (_veil == veil) _lootSheet = opened;
     }
 

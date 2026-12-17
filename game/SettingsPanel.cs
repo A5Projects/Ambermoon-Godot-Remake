@@ -107,23 +107,27 @@ internal static class SettingsPanel
             if (tab == 4)
             {
                 var levels = new[] { CombatDifficulty.Story, CombatDifficulty.Original, CombatDifficulty.Hard };
-                CycleAt(0, 32, "Combat difficulty", new[] { "Story", "Original", "Hard" }, Array.IndexOf(levels, preferences.Difficulty),
+                CycleAt(0, 28, "Combat difficulty", new[] { "Story", "Original", "Hard" }, Array.IndexOf(levels, preferences.Difficulty),
                     v => preferences.Difficulty = levels[v]);
-                StoneUi.Body(body, "Difficulty changes apply from the next round.", 0, 35, innerW, 18, 12, StoneUi.Muted, wrap: false);
+                StoneUi.Body(body, "Difficulty changes apply from the next round.", 0, 31, innerW, 15, 11, StoneUi.Muted, wrap: false);
 
-                CycleAt(58, 32, "Auto-battle rounds", new[] { "Off", "5 rounds", "10 rounds", "15 rounds", "Unlimited" }, preferences.AutoBattleRounds,
+                CycleAt(48, 28, "Auto-battle rounds", new[] { "Off", "5 rounds", "10 rounds", "15 rounds", "Unlimited" }, preferences.AutoBattleRounds,
                     v => preferences.AutoBattleRounds = v);
-                StoneUi.Body(body, "Number of consecutive rounds Auto-Battle plays before pausing.", 0, 93, innerW, 18, 12, StoneUi.Muted, wrap: false);
+                StoneUi.Body(body, "Number of consecutive rounds Auto-Battle plays before pausing.", 0, 79, innerW, 15, 11, StoneUi.Muted, wrap: false);
 
-                CycleAt(116, 32, "Shared gold & rations", new[] { "Off", "On" }, preferences.GlobalFunds ? 1 : 0, v =>
+                CycleAt(96, 28, "Autosave", new[] { "Off", "10 min", "20 min", "30 min" }, preferences.AutosaveChoiceIndex,
+                    v => preferences.AutosaveMinutes = ExplorerPreferences.AutosaveChoices[v]);
+                StoneUi.Body(body, "Automatically saves during safe exploration.", 0, 127, innerW, 15, 11, StoneUi.Muted, wrap: false);
+
+                CycleAt(144, 28, "Shared gold & rations", new[] { "Off", "On" }, preferences.GlobalFunds ? 1 : 0, v =>
                 {
                     preferences.GlobalFunds = v == 1;
                     preferences.ApplyGameplay();
                 });
                 StoneUi.Body(body, "Traders split gold roughly equally across the party and camping shares all carried rations.",
-                    0, 151, innerW, 32, 12, StoneUi.Muted);
+                    0, 175, innerW, 30, 11, StoneUi.Muted);
 
-                CycleAt(190, 32, "Developer tools", new[] { "Off", "On" }, preferences.DevTools ? 1 : 0, v =>
+                CycleAt(208, 28, "Developer tools", new[] { "Off", "On" }, preferences.DevTools ? 1 : 0, v =>
                 {
                     preferences.DevTools = v == 1;
                     Callable.From(() => { if (active == 4 && GodotObject.IsInstanceValid(body)) Choose(4, force: true); }).CallDeferred();
@@ -131,10 +135,10 @@ internal static class SettingsPanel
 
                 if (openConsole != null && preferences.EffectiveDevTools)
                 {
-                    StoneUi.Rule(body, 0, 228, innerW, new Color(StoneUi.Brass.R, StoneUi.Brass.G, StoneUi.Brass.B, 0.24f));
-                    StoneUi.Body(body, "Developer console", 0, 236, Math.Min(250, innerW / 2 - 20), 34, 14, StoneUi.Ivory,
+                    int consoleY = Math.Min(244, Math.Max(240, innerH - 34));
+                    StoneUi.Body(body, "Developer console", 0, consoleY, Math.Min(250, innerW / 2 - 20), 32, 14, StoneUi.Ivory,
                         wrap: false, valign: VerticalAlignment.Center);
-                    StoneUi.BarButton(body, "Console   F11", innerW - 196, 236, 196, 34, openConsole,
+                    StoneUi.BarButton(body, "Console   F11", innerW - 196, consoleY, 196, 32, openConsole,
                         name: "GameplayConsole", tip: "Open developer console (F11)");
                 }
             }

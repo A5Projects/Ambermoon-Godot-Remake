@@ -70,8 +70,15 @@ internal sealed class Dialogue
     public string? Portrait(int id,bool redrawn=false)
     {
         int p = _speakers[id].GetProperty("portraitIndex").GetInt32();
-        if (redrawn && p == 84) return "res://art/party/redrawn_valdyn.png";
-        return p == 0 ? null : CampaignEdition.Path(id<0 ? $"res://art/party/portrait_{p:000}.png" : Root+$"portraits/portrait_{p:000}.png");
+        if (p == 0) return null;
+        if (redrawn)
+        {
+            if (p == 2) return "res://art/house/redrawn_hero.png";
+            if (p == 84) return "res://art/party/redrawn_valdyn.png";
+            string hd = $"res://art/party/redrawn/portrait_{p:000}.png";
+            if (ResourceLoader.Exists(hd)) return hd;
+        }
+        return CampaignEdition.Path(id<0 ? $"res://art/party/portrait_{p:000}.png" : Root+$"portraits/portrait_{p:000}.png");
     }
 
     public Reply Resolve(Quest state,int speaker,string interaction,int word=0,int bagIndex=-1,int owner=1,int activeMember=1)

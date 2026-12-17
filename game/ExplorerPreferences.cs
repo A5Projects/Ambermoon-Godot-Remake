@@ -91,6 +91,7 @@ internal sealed class ExplorerPreferences
 {
     internal static readonly int[] Caps = {0, 60, 90, 120, 144, 165, 240, 360, 480};
     internal static readonly int[] AutoBattleRoundChoices = {0, 5, 10, 15, -1};
+    internal static readonly int[] AutosaveChoices = {0, 10, 20, 30};
     internal const int MinAutoFpsCeiling = 240;
     internal const int HardFpsCeiling = 480;
     internal const int MenuFpsCeiling = 120;
@@ -100,9 +101,13 @@ internal sealed class ExplorerPreferences
     internal float Master = 1, Music = .65f, Effects = .55f, Steps = .42f, Look = 1;
     internal bool Invert, Vsync = true, Fullscreen, Aspect16x9, InteractionHints = true, ShowQuickMenu = true, DungeonGi = true;
     internal bool SceneryNew = true, LockArtwork2D, LockArtwork3D, LockScenery, GlobalFunds = true;
+    internal bool LockArtworkPortraits { get; set; } = false;
     public bool DevTools { get; set; } = false;
     internal Artwork Artwork2D = Artwork.Redrawn, Artwork3D = Artwork.Redrawn;
+    internal Artwork ArtworkPortraits { get; set; } = Artwork.Redrawn;
     internal int Cap = 0, Scale = 1, Edges = 1, TownFog = 2, QuickUiScale = 0, AutoBattleRounds = 2;
+    internal int AutosaveMinutes { get; set; } = 10;
+    internal int AutosaveChoiceIndex => Math.Max(0, Array.IndexOf(AutosaveChoices, AutosaveMinutes));
     internal float QuickMenuScaleFactor => QuickUiScale == 1 ? 1.5f : 1.0f;
     internal int ResolvedAutoBattleRounds => AutoBattleRoundChoices[Math.Clamp(AutoBattleRounds, 0, AutoBattleRoundChoices.Length - 1)];
     internal FirstPersonView View;
@@ -171,9 +176,11 @@ internal sealed class ExplorerPreferences
             Aspect16x9 = cfg.GetValue("video","aspect_16_9",Aspect16x9).AsBool();
             Artwork2D = (Artwork)Choice("artwork_2d",(int)Artwork2D,3);
             Artwork3D = (Artwork)Choice("artwork_3d",(int)Artwork3D,3);
+            ArtworkPortraits = (Artwork)Choice("artwork_portraits",(int)ArtworkPortraits,3);
             SceneryNew = cfg.GetValue("video","scenery_new",SceneryNew).AsBool();
             LockArtwork2D = cfg.GetValue("video","lock_artwork_2d",LockArtwork2D).AsBool();
             LockArtwork3D = cfg.GetValue("video","lock_artwork_3d",LockArtwork3D).AsBool();
+            LockArtworkPortraits = cfg.GetValue("video","lock_artwork_portraits",LockArtworkPortraits).AsBool();
             LockScenery = cfg.GetValue("video","lock_scenery",LockScenery).AsBool();
             Master = Amount("audio","master",Master,0,1);
             Music = Amount("audio","music",Music,0,1);
@@ -191,6 +198,8 @@ internal sealed class ExplorerPreferences
             GlobalFunds = cfg.GetValue("gameplay","global_funds",GlobalFunds).AsBool();
             DevTools = cfg.GetValue("gameplay","dev_tools",DevTools).AsBool();
             AutoBattleRounds = Math.Clamp(cfg.GetValue("gameplay","auto_battle_rounds",AutoBattleRounds).AsInt32(),0,AutoBattleRoundChoices.Length-1);
+            int rawAutosave = cfg.GetValue("gameplay","autosave_minutes",AutosaveMinutes).AsInt32();
+            AutosaveMinutes = AutosaveChoices.Contains(rawAutosave) ? rawAutosave : 10;
             Bindings.LoadFrom(cfg);
         }
         ApplyGameplay();
@@ -216,9 +225,11 @@ internal sealed class ExplorerPreferences
         cfg.SetValue("video","fov_steps",View.FovSteps);
         cfg.SetValue("video","artwork_2d",(int)Artwork2D);
         cfg.SetValue("video","artwork_3d",(int)Artwork3D);
+        cfg.SetValue("video","artwork_portraits",(int)ArtworkPortraits);
         cfg.SetValue("video","scenery_new",SceneryNew);
         cfg.SetValue("video","lock_artwork_2d",LockArtwork2D);
         cfg.SetValue("video","lock_artwork_3d",LockArtwork3D);
+        cfg.SetValue("video","lock_artwork_portraits",LockArtworkPortraits);
         cfg.SetValue("video","lock_scenery",LockScenery);
         cfg.SetValue("audio","master",Master);
         cfg.SetValue("audio","music",Music);
@@ -234,6 +245,7 @@ internal sealed class ExplorerPreferences
         cfg.SetValue("gameplay","global_funds",GlobalFunds);
         cfg.SetValue("gameplay","dev_tools",DevTools);
         cfg.SetValue("gameplay","auto_battle_rounds",AutoBattleRounds);
+        cfg.SetValue("gameplay","autosave_minutes",AutosaveMinutes);
         Bindings.SaveTo(cfg);
         return cfg.Save(_path);
     }

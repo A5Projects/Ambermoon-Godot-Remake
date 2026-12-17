@@ -151,9 +151,12 @@ public partial class Expedition
             var dispCond = combatUnit?.Conditions ?? vitals.Conditions;
             bool fled = combatUnit != null && (inCombatScreen ? HasFled(combatUnit) : combatUnit.Fled);
             bool deadInBattle = combatUnit != null && dispHp == 0;
+            bool isDead = combatUnit != null
+                ? dispHp <= 0 || (!Playback && (dispCond & (CombatCondition.DeadCorpse | CombatCondition.DeadAshes | CombatCondition.DeadDust)) != 0)
+                : Journal.IsMemberDead(id);
             bool selected = id == activeId;
             string? dimReason = _stoneFullScreen ? _railDimReason?.Invoke(id) : null;
-            bool dimmed = dimReason != null || (combatUnit != null && (deadInBattle || fled));
+            bool dimmed = dimReason != null || (combatUnit != null && (deadInBattle || fled)) || (combatUnit == null && isDead);
             bool overloaded = !CombatActive && Journal.Vitals.CarriedWeightOf(id) > Journal.Vitals.WeightLimitOf(id);
             int cardY = row++ * (PartyCardHeight + PartyCardGap);
 
@@ -267,11 +270,13 @@ public partial class Expedition
             }, 3, 2, PartyCardWidth - 6, 11);
 
             // Larger vertical portrait (52x53 matching natural 32:34 ratio cleanly)
-            string portraitPath = deadInBattle ? CombatViewArt.Art + "Skull.png" : MemberPortrait(id, RestoredArtwork);
+            string portraitPath = isDead
+                ? Companion.DeadPortraitPath(PortraitsRedrawn)
+                : Companion.PortraitPath(Journal.PortraitIndex(id), PortraitsRedrawn);
             var portrait = Picture(button, portraitPath, 7, 14, 52, 53);
-            if (!deadInBattle && id == 1 && Classic2x && Journal.PortraitIndex(1) == 2)
+            if (!isDead && id == 1 && PortraitsClassic2x && Journal.PortraitIndex(1) == 2)
                 portrait.Texture = ClassicPixels.Texture("house", "hero.png");
-            if (dimmed && !deadInBattle)
+            if (dimmed && !isDead)
                 portrait.Modulate = new Color(0.46f, 0.46f, 0.44f, 0.85f);
 
             if (dimReason is { Length: > 0 })
@@ -547,7 +552,7 @@ public partial class Expedition
             if (id == SelectedMemberId) card.AmberGlow = true;
 
             int pSize = Math.Min(cardH - 22, 74);
-            Picture(card, MemberPortrait(id, RestoredArtwork), 10, (cardH - pSize) / 2, (int)(pSize * 0.85f), pSize);
+            Picture(card, MemberPortrait(id, PortraitsRedrawn), 10, (cardH - pSize) / 2, (int)(pSize * 0.85f), pSize);
             int tx = (int)(pSize * 0.85f) + 22;
             int tw = cardW - tx - (id != 1 ? 94 : 14);
             StoneUi.Heading(card, p.Title, tx, 10, tw, 22, 14, StoneUi.Amber, translate: false);

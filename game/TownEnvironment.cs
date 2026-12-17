@@ -37,7 +37,7 @@ internal sealed partial class TownEnvironment
         _walls = cells.Select(c => c.GetProperty("wall").GetInt32()).ToArray();
         _border = cells.Select(c => c.GetProperty("border").GetBoolean()).ToArray();
         var names = new Dictionary<int,string>();
-        var passableOpaque = new HashSet<int>();
+        var passableWalls = new HashSet<int>();
         foreach (var wall in map.GetProperty("walls").EnumerateArray())
         {
             int id = wall.GetProperty("id").GetInt32();
@@ -51,24 +51,25 @@ internal sealed partial class TownEnvironment
                 // the shared internal faces between adjacent classic hedge cells.
                 if (redrawn || !solid) _openWalls.Add(id);
             }
-            else if (!solid) passableOpaque.Add(id);
+            if (!solid) passableWalls.Add(id);
         }
-        // Passable opaque gates with open opposite sides (e.g. Spannenberg's cemetery gate at 2,6)
-        // are rendered as one centered gate plane so adjacent walls form solid jambs without a double-door void.
-        bool CellOpen(int cx, int cz)
+        // Passable gates and hedge openings with passable opposite sides (e.g. Spannenberg's
+        // cemetery gate at 2,6, cemetery hedge opening at 7,2, and park hedge openings)
+        // are rendered as one centered plane so adjacent walls form solid jambs without a double-door void.
+        bool CellPassable(int cx, int cz)
         {
             if (cx<0 || cx>=_width || cz<0 || cz>=_depth) return false;
             int idx = cx + cz*_width;
-            return !_border[idx] && (_walls[idx]==0 || _openWalls.Contains(_walls[idx]));
+            return !_border[idx] && (_walls[idx]==0 || passableWalls.Contains(_walls[idx]));
         }
         var centeredGates = new Dictionary<int, Vector2I>();
         for (int z=0; z<_depth; z++)
         for (int x=0; x<_width; x++)
         {
             int idx = x + z*_width;
-            if (!passableOpaque.Contains(_walls[idx])) continue;
-            bool ns = CellOpen(x, z-1) && CellOpen(x, z+1);
-            bool ew = CellOpen(x-1, z) && CellOpen(x+1, z);
+            if (!passableWalls.Contains(_walls[idx])) continue;
+            bool ns = CellPassable(x, z-1) && CellPassable(x, z+1);
+            bool ew = CellPassable(x-1, z) && CellPassable(x+1, z);
             if (ns || ew) centeredGates[idx] = ns ? Vector2I.Up : Vector2I.Left;
         }
         _geometry = new Node3D { Name = redrawn ? "PaintedTown" : "OriginalTown", Visible = false };
@@ -118,7 +119,6 @@ internal sealed partial class TownEnvironment
                 int nx=x+dir.X, nz=z+dir.Y;
                 if (nx<0 || nx>=_width || nz<0 || nz>=_depth) continue;
                 int neighbor = nx+nz*_width;
-                if (id == 14 && _walls[neighbor]!=0) continue;
                 if (_border[neighbor] || (_walls[neighbor]!=0 && !_openWalls.Contains(_walls[neighbor]) && !centeredGates.ContainsKey(neighbor))) continue;
                 var outward = new Vector3(dir.X,0,dir.Y);
                 var middle = new Vector3(x+.5f,0,z+.5f)+outward*.5f;

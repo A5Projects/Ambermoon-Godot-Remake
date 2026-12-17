@@ -99,9 +99,22 @@ public partial class RouteCheck
         Check(q.Variable(11) && q.BroughtAmber && !q.Variable(8189) && q.Events.CharacterHidden(258,0,false)
             && !q.Events.CharacterHidden(258,1,true),"Using the pickaxe opens the cave and activates the alternate amber return");
         if(untilCollapse) return;
-        await Use(261,13,11);
+        await Face(261,new(12,10));
+        await Tap(Key.Space);
         while (g.Page=="map-story") await Tap(Key.Enter);
-        Check(q.Events.EventDisabled(261,21),"The pickaxe clears the second obstruction outside the old equipment chest");
+        Check(!q.Events.EventDisabled(261,21),"Space alone does not auto-use the pickaxe on the second obstruction");
+        g.SelectMember(8);
+        await Tap(Key.I);
+        int pickSlot=Array.FindIndex(q.Vitals.InventoryFor(8).Bag,s=>s.Id==142);
+        Check(pickSlot is >=0 and <12,"Pick-Axe is visible in Egil's pack");
+        await QuestControl("Bag"+pickSlot);
+        Check(QuestButton(b=>b.Name=="UseMagicItem").Text=="Use" && QuestButton(b=>b.Name=="UseItem").Text=="Equip",
+            "Equippable map-use item exposes Use alongside Equip in Inventory");
+        await QuestControl("UseMagicItem");
+        await Frames(2);
+        while (g.Page=="map-story") await Tap(Key.Enter);
+        g.SelectMember(1);
+        Check(q.Events.EventDisabled(261,21),"Using the pickaxe from Egil's Inventory clears the second obstruction");
         await Stock(261,11,11); await Take(Items.All.Single(i=>i.Name=="STEEL HELM").Id); await Tap(Key.Escape);
         await Talk(258,2); await Tap(Key.Enter);
         Check(q.MetAnthony && g.Page=="","Father Anthony departs for the healers after giving the news");
@@ -109,10 +122,88 @@ public partial class RouteCheck
         Check(q.VisitedGrave && q.Events.EventDisabled(263,9),"Reading the grave completes Grandfather’s equipment story");
         Checkpoint.Save(g); await Tap(Key.F9);
         Check(q.VisitedGrave && q.MetAnthony && pack.HasItem(209) && q.Locks.ChestOpen(23),"The grave, priest, amber and equipment chest survive reload");
-        await Use(428,4,5); await Tap(Key.Enter);
+        await Face(428,new(3,4));
+        await Tap(Key.Space);
+        while (g.Page=="map-story") await Tap(Key.Enter);
+        Check(!q.Variable(193),"Space alone does not auto-use Shandra's Amber at his coffin");
+        g.OpenFacingContext();
+        PressPartyButton("Use "+Items.Get(209).Title);
+        await Frames(2);
+        while (g.Page=="map-story") await Tap(Key.Enter);
         Check(g.Page=="chest" && q.Variable(193),"Shandra answers the amber at his coffin");
         await Take(366);
+        if (g.Page=="chest") await Tap(Key.Escape);
         Check(q.Events.EventDisabled(428,7) && pack.HasItem(366),"Taking Shandra’s book key advances the story to the library");
+
+        // Regression: Spannenberg Karsten wall sign (263, (11,3)) + underfoot Netsrak's Staff UseItem (263, (11,2))
+        Check(g.GoTo(263,new(11,2),2),"Stand before the Karsten wall sign in Spannenberg");
+        await Frames(3);
+        await Tap(Key.Space);
+        Check(g.Page=="map-story" && g.MapId==263 && QuestText("Karsten was here"),
+            "Space reads the Karsten wall sign without Netsrak's Staff");
+        await Tap(Key.Enter);
+        string staffUseLabel="Use "+Items.Get(235).Title;
+        g.OpenFacingContext();
+        Check(g.Page=="context" &&
+            g.FindChildren("*","Button",true,false).OfType<Button>().Any(b=>b.IsVisibleInTree() && b.Text=="Look") &&
+            !g.FindChildren("*","Button",true,false).OfType<Button>().Any(b=>b.IsVisibleInTree() && b.Text.Equals(staffUseLabel,StringComparison.OrdinalIgnoreCase)),
+            "Context menu offers Look without Netsrak's Staff");
+        await Tap(Key.Escape);
+
+        Check(pack.TryGiveItem(235,1,out _),"Add Netsrak's Staff to the hero's pack");
+        await Tap(Key.Space);
+        Check(g.Page=="map-story" && g.MapId==263 && QuestText("Karsten was here"),
+            "Space still reads the Karsten sign instead of silently auto-triggering Netsrak's Staff");
+        await Tap(Key.Enter);
+        g.ExecuteQuickSlot(Expedition.QuickSlot.Use);
+        await Frames(2);
+        Check(g.Page=="context" && g.MapId==263 &&
+            g.FindChildren("*","Button",true,false).OfType<Button>().Any(b=>b.IsVisibleInTree() && b.Text=="Look") &&
+            g.FindChildren("*","Button",true,false).OfType<Button>().Any(b=>b.IsVisibleInTree() && b.Text.Equals(staffUseLabel,StringComparison.OrdinalIgnoreCase)),
+            "Hand quick action opens the context menu with both Look and Use Netsrak's Staff");
+        PressPartyButton(staffUseLabel);
+        await Frames(3);
+        Check(g.MapId==257,"Explicit context-menu Use Netsrak's Staff opens the Secret Thalion Office");
+
+        Check(g.GoTo(263,new(11,2),2),"Return before the Karsten wall sign to verify Inventory Use");
+        await Frames(3);
+        int staffSlot=Array.FindIndex(pack.Bag,s=>s.Id==235);
+        Check(staffSlot>=0,"Netsrak's Staff is still in the hero's pack");
+        if (staffSlot>=12) { pack.Move(staffSlot,0); staffSlot=0; }
+        await Tap(Key.I);
+        await QuestControl("Bag"+staffSlot);
+        var invUse=QuestButton(b=>b.Name=="UseItem");
+        Check(!invUse.Disabled && invUse.Text=="Use","Netsrak's Staff exposes Use in Inventory when standing on its trigger");
+        await QuestControl("UseItem");
+        await Frames(3);
+        Check(g.MapId==257,"Using Netsrak's Staff from Inventory also opens the Secret Thalion Office");
+
+        // Regression: Unlooted post-combat floor spoils merge stacks, despawn after 24h, and protect Important/Quest items
+        int monsterSlot=WorldAtlas.Map(259).Characters.First(a=>a.Type=="Monster").Slot;
+        var normalCell=new Vector2I(6,17);
+        var keyCell=new Vector2I(7,17);
+        var legacyCell=new Vector2I(8,17);
+        q.Spoils.Restore(null);
+        double droppedAt=q.Party.Elapsed;
+        q.Spoils.Drop(259,monsterSlot,normalCell,[new(130,3,1,0)],5,1,droppedAt);
+        var mergedPile=q.Spoils.Drop(259,monsterSlot,normalCell,[new(130,4,1,0)],7,2,droppedAt);
+        Check(mergedPile.Stock.Gold==12 && mergedPile.Stock.Food==3 &&
+            mergedPile.Stock.Slots[0].Id==130 && mergedPile.Stock.Slots[0].Amount==7 && mergedPile.Stock.Slots[1].Empty,
+            "EncounterSpoils merges stackable items and totals across stacked patrol drops");
+        q.Spoils.Drop(259,monsterSlot,keyCell,[new(284,1,1,0)],0,0,droppedAt);
+        q.Spoils.Drop(259,monsterSlot,legacyCell,[new(130,1,1,0)],1,0);
+        Check(EncounterSpoils.Valid(q.Spoils.Capture()),"EncounterSpoils with DroppedAt timestamps validate cleanly");
+        Check(!q.Spoils.PruneExpired(droppedAt+EncounterSpoils.DespawnDuration*.5) &&
+            q.Spoils.At(259,normalCell)!=null && q.Spoils.At(259,keyCell)!=null &&
+            q.Spoils.At(259,legacyCell)?.DroppedAt==droppedAt+EncounterSpoils.DespawnDuration*.5,
+            "Floor spoils remain at 12h and legacy untimed spoils receive a fresh 24h grace timestamp");
+        Check(q.Spoils.PruneExpired(droppedAt+EncounterSpoils.DespawnDuration) &&
+            q.Spoils.At(259,normalCell)==null && q.Spoils.At(259,keyCell)!=null && q.Spoils.At(259,legacyCell)!=null,
+            "Non-quest floor spoils despawn after 24 in-game hours while Important quest items remain protected");
+        Check(q.Spoils.PruneExpired(droppedAt+EncounterSpoils.DespawnDuration*1.5) &&
+            q.Spoils.At(259,legacyCell)==null && q.Spoils.At(259,keyCell)!=null,
+            "Legacy untimed spoils despawn 24h after grace stamp while Important quest items never despawn");
+        q.Spoils.Restore(null);
     }
 
     async Task LightCarriedTorch()

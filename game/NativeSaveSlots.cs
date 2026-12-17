@@ -14,9 +14,35 @@ internal static class NativeSaveSlots
 {
     static readonly string[] Files=NativeSave.Names;
     static readonly string[] Languages=["english","german","french","czech","polish"];
+    internal const int ManualSlotMax = 28;
+    internal const int QuicksaveSlot = 29;
+    internal const int AutosaveSlot = 30;
     internal const int MaxNameLength = 38;
     const string CompanionFile="Godot-journey.json";
     sealed record ExtraState(Dictionary<string,string> Hashes,Checkpoint Journey);
+
+    internal static bool IsQuicksave(int slot) => slot == QuicksaveSlot;
+    internal static bool IsAutosave(int slot) => slot == AutosaveSlot;
+    internal static bool IsSpecialSlot(int slot) => slot is QuicksaveSlot or AutosaveSlot;
+
+    internal static string FormatListLabel(NativeSlot slot)
+    {
+        string detail = slot.Name.Length == 0 ? GameText.T("Ambermoon journey") : slot.Name;
+        if (IsQuicksave(slot.Number)) return GameText.F($"Quicksave    {detail}");
+        if (IsAutosave(slot.Number)) return GameText.F($"Autosave    {detail}");
+        return GameText.F($"Slot {slot.Number:00}    {detail}");
+    }
+
+    internal static string LoadedToast(NativeSlot slot, string? extra = null)
+    {
+        if (IsQuicksave(slot.Number))
+            return string.IsNullOrEmpty(extra) ? GameText.T("Loaded quicksave") : GameText.T("Loaded quicksave   ·   ") + extra;
+        if (IsAutosave(slot.Number))
+            return string.IsNullOrEmpty(extra) ? GameText.T("Loaded autosave") : GameText.T("Loaded autosave   ·   ") + extra;
+        return string.IsNullOrEmpty(extra)
+            ? GameText.F($"Loaded slot {slot.Number:00}")
+            : GameText.F($"Loaded slot {slot.Number:00}   ·   ") + extra;
+    }
 
     internal static string SanitizeName(string? name)
     {
@@ -124,9 +150,13 @@ internal static class NativeSaveSlots
         var cfg=SafeNames(ReadIndex(Path.Combine(root,"Saves.cfg")));
         var legacy=SafeLegacyIndex(ReadIndex(Path.Combine(root,"Saves")));
         bool current=LegacyIsCurrent(root,cfg);
-        return Enumerable.Range(1,30).Append(99).Select(i=>new NativeSlot(i,SlotName(i,legacy,cfg,current),
+        int[] order = [QuicksaveSlot, AutosaveSlot, ..Enumerable.Range(1, ManualSlotMax), 99];
+        return order.Select(i=>new NativeSlot(i,SlotName(i,legacy,cfg,current),
             Path.Combine(root,$"Save.{i:00}"))).Where(s=>Files.All(f=>File.Exists(Path.Combine(s.Directory,f)))).ToArray();
     }
+
+    internal static NativeSlot? FindSlot(string root, int number) =>
+        List(root).FirstOrDefault(s => s.Number == number);
     static Dictionary<string,string> Fingerprint(string dir) => Files.ToDictionary(name=>name,name=>{
         using var stream=File.OpenRead(Path.Combine(dir,name));
         return Convert.ToHexString(SHA256.HashData(stream));
@@ -228,8 +258,10 @@ internal static class NativeSaveSlots
 
     internal static NativeSlot Replace(Checkpoint state,NativeSlot slot,string? newName=null)
     {
+        if (IsAutosave(slot.Number))
+            throw new IOException("Autosave is managed automatically and cannot be overwritten manually.");
         string target=Path.GetFullPath(slot.Directory), root=Path.GetDirectoryName(target)!;
-        if (slot.Number is <1 or >30 || Path.GetFileName(target)!=$"Save.{slot.Number:00}" || !CanWriteEdition(root))
+        if (slot.Number is <1 or >QuicksaveSlot || Path.GetFileName(target)!=$"Save.{slot.Number:00}" || !CanWriteEdition(root))
             throw new IOException("Choose a numbered slot in this campaign to replace.");
         using var gate=Lock(root);
         Recover(root);
@@ -260,6 +292,7 @@ internal static class NativeSaveSlots
         }
         finally { if (Directory.Exists(staging)) Directory.Delete(staging,true); }
         string cleanName=SanitizeName(newName);
+        if (cleanName.Length==0 && IsQuicksave(slot.Number)) cleanName=DefaultName(state);
         if (cleanName.Length>0 && cleanName!=slot.Name)
         {
             var renamed=slot with { Name=cleanName };
@@ -270,10 +303,64 @@ internal static class NativeSaveSlots
         return slot;
     }
 
+    internal static NativeSlot SaveQuick(Checkpoint state,string root) => SaveDedicated(state,root,QuicksaveSlot);
+
+    internal static NativeSlot SaveAuto(Checkpoint state,string root) => SaveDedicated(state,root,AutosaveSlot);
+
+    static NativeSlot SaveDedicated(Checkpoint state,string root,int slotNumber)
+    {
+        if (!CanWriteEdition(root)) throw new InvalidDataException("Choose a save folder for the current campaign.");
+        Directory.CreateDirectory(root);
+        using var gate=Lock(root);
+        Recover(root);
+        string target=Path.Combine(root,$"Save.{slotNumber:00}");
+        string previous=Path.Combine(root,$".godot-previous-{slotNumber:00}");
+        string staging=Path.Combine(root,".godot-write-"+Guid.NewGuid().ToString("N"));
+        bool existing=Directory.Exists(target);
+        if (existing)
+        {
+            if ((File.GetAttributes(target) & FileAttributes.ReparsePoint)!=0)
+                throw new IOException("Save to a new slot instead of replacing a linked slot.");
+            if (Files.All(name=>File.Exists(Path.Combine(target,name))) && NativeSave.IsAdvancedSlot(target)!=CampaignEdition.Advanced)
+                throw new IOException("Choose a slot from the current campaign to replace.");
+        }
+        try
+        {
+            NativeSave.Export(state,staging,dir=>
+            {
+                WriteCompanion(dir,state);
+                if (existing) CopyOtherFiles(target,dir);
+            });
+            if (existing)
+            {
+                if (Directory.Exists(previous)) Directory.Delete(previous,true);
+                Directory.Move(target,previous);
+                try { Directory.Move(staging,target); }
+                catch { Directory.Move(previous,target); throw; }
+                try { Directory.Delete(previous,true); }
+                catch(Exception e) when (e is IOException or UnauthorizedAccessException)
+                { Godot.GD.PushWarning("Saved journey; previous slot backup retained at "+previous); }
+            }
+            else
+            {
+                Directory.Move(staging,target);
+            }
+        }
+        finally { if (Directory.Exists(staging)) Directory.Delete(staging,true); }
+        var entry=new NativeSlot(slotNumber,DefaultName(state),target);
+        UpdateIndexes(root,entry,ReadIndex(Path.Combine(root,"Saves")),ReadIndex(Path.Combine(root,"Saves.cfg")),
+            register:true,select:PortableSaves.IsLocal(root));
+        return entry;
+    }
+
     internal static NativeSlot Rename(NativeSlot slot,string newName)
     {
+        if (IsAutosave(slot.Number))
+            throw new IOException("Autosave is managed automatically and cannot be renamed.");
+        if (IsQuicksave(slot.Number))
+            throw new IOException("Quicksave cannot be renamed.");
         string target=Path.GetFullPath(slot.Directory), root=Path.GetDirectoryName(target)!;
-        if (slot.Number is <1 or >30 || Path.GetFileName(target)!=$"Save.{slot.Number:00}" || !CanWriteEdition(root))
+        if (slot.Number is <1 or >ManualSlotMax || Path.GetFileName(target)!=$"Save.{slot.Number:00}" || !CanWriteEdition(root))
             throw new IOException("Choose a numbered slot in this campaign to rename.");
         string clean=SanitizeName(newName);
         if (clean.Length==0) throw new InvalidDataException("Enter a save name.");
@@ -297,9 +384,9 @@ internal static class NativeSaveSlots
         var modernBytes=ReadIndex(Path.Combine(root,"Saves.cfg"));
         var legacyBytes=ReadIndex(Path.Combine(root,"Saves"));
         var cfg=SafeNames(modernBytes); var legacy=SafeLegacyIndex(legacyBytes);
-        int slot=Enumerable.Range(1,30).FirstOrDefault(i=>string.IsNullOrWhiteSpace(SlotName(i,legacy,cfg,LegacyIsCurrent(root,cfg))) &&
+        int slot=Enumerable.Range(1,ManualSlotMax).FirstOrDefault(i=>string.IsNullOrWhiteSpace(SlotName(i,legacy,cfg,LegacyIsCurrent(root,cfg))) &&
             !Path.Exists(Path.Combine(root,$"Save.{i:00}")));
-        if (slot==0) throw new IOException("All 30 slots are occupied. Choose another save folder.");
+        if (slot==0) throw new IOException("All 28 manual save slots are already used.");
         string title=SanitizeName(customName);
         if (title.Length==0) title=DefaultName(state);
         var entry=new NativeSlot(slot,title,Path.Combine(root,$"Save.{slot:00}"));

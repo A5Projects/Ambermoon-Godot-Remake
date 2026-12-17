@@ -51,7 +51,6 @@ public partial class Expedition
                             case "Eye": look??=Source(Gesture.Look); e=null; break;
                             case "SayWord": return Source(Gesture.Mouth);
                             case "EnterNumber": return Source(Gesture.Touch);
-                            case "UseItem" when Journal.HasPartyItem(e.ObjectIndex): return Source(Gesture.Item,e.ObjectIndex);
                             case "Levitating" when Journal.Party.Members.Any(Journal.Vitals.CanLevitate): return Source(Gesture.Levitate);
                         }
                         if (e==null) break;
@@ -202,6 +201,67 @@ public partial class Expedition
         return false;
     }
 
+    internal static string FilterStoryMapText(int mapId,int textIndex,string raw)
+    {
+        if (!CampaignEdition.Advanced || mapId!=262 || textIndex!=3) return raw;
+        // Remove the Ambermoon Advanced balance-changes section (superseded by adjustable difficulty)
+        // while keeping the Episode III title and new quest-line remarks intact in both EN and DE.
+        (string startMarker,string contentMarker)=raw.Contains("GENERELLE ÄNDERUNGEN",StringComparison.OrdinalIgnoreCase)
+            ? ("GENERELLE ÄNDERUNGEN","INHALT")
+            : ("GENERAL CHANGES","CONTENT");
+        int start=raw.IndexOf(startMarker,StringComparison.OrdinalIgnoreCase);
+        int content=start>=0 ? raw.IndexOf(contentMarker,start+startMarker.Length,StringComparison.OrdinalIgnoreCase) : -1;
+        if (start<0 || content<0) return raw;
+        string prefix=raw[..start].TrimEnd('^',' ');
+        string suffix=raw[(content+contentMarker.Length)..].TrimStart('^',' ');
+        string combined=prefix+"^"+suffix;
+        while (combined.Contains("^^",StringComparison.Ordinal))
+            combined=combined.Replace("^^","^",StringComparison.Ordinal);
+        return combined;
+    }
+
+    StorySource? MapUseItemTarget(int itemId)
+    {
+        if (CombatActive || itemId<=0 || !Journal.HasPartyItem(itemId)) return null;
+        var map=WorldAtlas.Map(MapId);
+        var feet=(Vector2I)CurrentFeet.Floor();
+        // Match original Ambermoon TestUseItemMapEvent: check standing square first, then the square ahead.
+        foreach (var target in new[]{feet,feet+WorldAtlas.Neighbor(CurrentFacing)})
+        {
+            if (!map.Contains(target)) continue;
+            var first=ObjectContact(map,target)??WorldAtlas.EventAt(map.Id,target,Journal.Events);
+            if (first==null) continue;
+            var e=first;
+            bool result=false;
+            var trigger=Gesture.Item;
+            for (int steps=0;e!=null && steps<map.Events.Length;steps++)
+            {
+                if (e.Type=="Condition" && e.ConditionType is not ("SayWord" or "EnterNumber"))
+                {
+                    if (e.ConditionType=="UseItem" && e.ObjectIndex==itemId && e.Value!=0)
+                        return new(map,target,first,Gesture.Item,itemId);
+                    result=StoryCondition(e,trigger,itemId,result,map,target);
+                    var link=result ? e.Next : e.FalseEventIndex;
+                    e=StoryLink(map,link);
+                    if (result && e?.ConditionType is not ("Eye" or "Hand" or "Mouth")) trigger=Gesture.Always;
+                    continue;
+                }
+                break;
+            }
+        }
+        return null;
+    }
+
+    internal bool CanUseItemOnMap(int itemId)=>MapUseItemTarget(itemId)!=null;
+
+    internal bool TryUseItemOnMap(int itemId)
+    {
+        if (MapUseItemTarget(itemId) is not {} target) return false;
+        if (Page.Length!=0) ClosePage();
+        RunStory(target);
+        return true;
+    }
+
     internal void ResumeStoneEvent()
     {
         var map=WorldAtlas.Map(259);
@@ -268,7 +328,7 @@ public partial class Expedition
                             return;
                         }
                         if (e.TextIndex is not int ti || (uint)ti>=map.Texts.Length) break;
-                        ShowStoryPage("map-story",Items.Title(map.Name),Journal.FormatText(map.GetText(ti)),e.EventImageIndex,() => {
+                        ShowStoryPage("map-story",Items.Title(map.Name),Journal.FormatText(FilterStoryMapText(map.Id,ti,map.GetText(ti))),e.EventImageIndex,() => {
                                 ClosePage(); Continue(next,result);
                             });
                         return;
@@ -326,6 +386,7 @@ public partial class Expedition
                     case "EnterPlace": EnterStore(e); return;
                     case "Reward":
                         Journal.ApplyReward(e.RewardType,e.Operation,e.RewardTypeValue,e.Value,e.Random,e.Target.GetInt32(),SelectedMemberId);
+                        if (!IsPartyAlive()) { RefreshParty(); ShowGameOver(); return; }
                         gesture=Gesture.Always;
                         break;
                     case "Trap":
@@ -335,9 +396,11 @@ public partial class Expedition
                             int trapTarget=Journal.Party.Contains(SelectedMemberId) ? SelectedMemberId : Journal.Party.Members[0];
                             foreach (int id in e.Target.GetString()=="All" ? Journal.Party.Members : (IEnumerable<int>)[trapTarget])
                                 if (Journal.Vitals.Trap(id,e.Ailment,e.BaseDamage)) hit.Add(Journal.Party.Describe(id).Title);
-                            bool fallen=Journal.Party.Members.All(id=>Journal.Vitals.Get(id)?.Hp==0);
+                            RefreshParty();
+                            bool fallen=!IsPartyAlive();
                             string message=hit.Count==0 ? "The party avoids the trap." : GameText.F($"{string.Join(", ",hit)} caught in the trap.");
-                            ShowPage("map-trap","Trap",message,null,fallen ? "Load journey" : "Continue",fallen ? LoadJourney : ()=> {ClosePage(); Continue(next,result);});
+                            if (fallen) ShowGameOver(message);
+                            else ShowPage("map-trap","Trap",message,null,"Continue",()=> {ClosePage(); Continue(next,result);});
                         }
                         return;
                     case "Spinner":

@@ -138,6 +138,7 @@ internal partial class InventoryCell : Button
     internal bool CanDrag;
     internal Texture2D? ItemImage;
     internal Action<string>? DropItem;
+    internal Func<string, bool>? CanAcceptDrop;
     public override Variant _GetDragData(Vector2 position)
     {
         if (!CanDrag || ItemImage == null) return default;
@@ -147,6 +148,9 @@ internal partial class InventoryCell : Button
         return SlotKey;
     }
     public override bool _CanDropData(Vector2 position, Variant data) => DropItem != null &&
-        data.VariantType == Variant.Type.String && (data.AsString().StartsWith("Bag") || data.AsString().StartsWith("Worn"));
+        data.VariantType == Variant.Type.String &&
+        (CanAcceptDrop != null
+            ? CanAcceptDrop(data.AsString())
+            : data.AsString().StartsWith("Bag") || data.AsString().StartsWith("Worn"));
     public override void _DropData(Vector2 position, Variant data) => DropItem?.Invoke(data.AsString());
 }

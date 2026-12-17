@@ -139,7 +139,7 @@ public partial class Expedition
         ShowPage("map-text",Items.Title(map.Name),Journal.FormatText(map.GetText(actor.ActorId)),null,"Continue",ClosePage);
     }
 
-    sealed record FieldAction(string Label,Action Apply);
+    sealed record FieldAction(string Label,Action Apply,bool IsItemUse=false);
     void ShowContext(Vector2 point,Vector2I? pointed)
     {
         var actions=FieldActions(pointed);
@@ -186,7 +186,7 @@ public partial class Expedition
         {
             actions.Add(new("Talk",talk));
             if(_dialogue.LookAt(id) is {Length:>0} words)
-                actions.Add(new("Look",()=>ShowPage("map-text",_dialogue.Name(id),words,_dialogue.Portrait(id,RestoredArtwork),"Continue",ClosePage)));
+                actions.Add(new("Look",()=>ShowPage("map-text",_dialogue.Name(id),words,_dialogue.Portrait(id,PortraitsRedrawn),"Continue",ClosePage)));
         }
         void Actor(WorldActor actor)
         {
@@ -205,6 +205,7 @@ public partial class Expedition
             if(actor!=null) { Actor(actor);return actions; }
         }
         Vector2I[] targets=pointed is {} hit ? [hit] : [feet+WorldAtlas.Neighbor(CurrentFacing),feet];
+        Vector2I? checkedStoryCell=null;
         foreach(var cell in targets)
         {
             if(!map.Contains(cell)) continue;
@@ -222,8 +223,19 @@ public partial class Expedition
             if(Journal.Spoils.At(map.Id,cell) is {} pile)
                 actions.Add(new("Search spoils",()=>OpenBattleLoot(pile)));
             var first=ObjectContact(map,cell)??WorldAtlas.EventAt(map.Id,cell,Journal.Events);
-            if(first!=null) actions.AddRange(ContextStoryActions(map,cell,first));
+            if(first!=null) { checkedStoryCell=cell; actions.AddRange(ContextStoryActions(map,cell,first)); }
             if(actions.Count>0) break;
+        }
+        // Surface underfoot UseItem events (e.g. Spannenberg sign + Netsrak's Staff on the standing square)
+        // alongside facing Look/Chest/Riddlemouth actions without letting Space auto-trigger them.
+        if(checkedStoryCell!=feet && map.Contains(feet))
+        {
+            var footFirst=ObjectContact(map,feet)??WorldAtlas.EventAt(map.Id,feet,Journal.Events);
+            if(footFirst!=null)
+            {
+                foreach(var itemAction in ContextStoryActions(map,feet,footFirst,itemOnly:true))
+                    if(!actions.Any(a=>a.Label==itemAction.Label)) actions.Add(itemAction);
+            }
         }
         return actions;
 
@@ -238,10 +250,16 @@ public partial class Expedition
         }
     }
 
-    IEnumerable<FieldAction> ContextStoryActions(WorldMap map,Vector2I cell,WorldEvent first)
+    IEnumerable<FieldAction> ContextStoryActions(WorldMap map,Vector2I cell,WorldEvent first,bool itemOnly=false)
     {
-        var choices=new List<(Gesture Gesture,int Item)>{(Gesture.Look,0),(Gesture.Touch,0),(Gesture.Mouth,0)};
-        if(Journal.Party.Members.Any(Journal.Vitals.CanLevitate)) choices.Add((Gesture.Levitate,0));
+        var choices=new List<(Gesture Gesture,int Item)>();
+        if(!itemOnly)
+        {
+            choices.Add((Gesture.Look,0));
+            choices.Add((Gesture.Touch,0));
+            choices.Add((Gesture.Mouth,0));
+            if(Journal.Party.Members.Any(Journal.Vitals.CanLevitate)) choices.Add((Gesture.Levitate,0));
+        }
         foreach(int id in map.Events.Where(e=>e.ConditionType=="UseItem").Select(e=>e.ObjectIndex).Distinct())
             if(Journal.HasPartyItem(id)) choices.Add((Gesture.Item,id));
         foreach(var (gesture,item) in choices)
@@ -279,7 +297,7 @@ public partial class Expedition
                     yield return new(label,()=>{
                         if(chosen==Gesture.Levitate && !Journal.Party.Members.Any(Journal.Vitals.TryLevitate)) return;
                         RunStory(new(map,cell,first,chosen,item));
-                    });
+                    },IsItemUse:gesture==Gesture.Item);
                 }
                 break;
             }

@@ -46,13 +46,14 @@ public partial class RouteCheck
         await Tap(Key.Escape);
         v.Reward(1,"Conditions","Add",6,1,false);
         g._Process(16);
-        Check(g.Page=="drowned" && Hp()==0 && v.Current(1).Conditions==CombatCondition.DeadCorpse,
-            "Exhausted last swimmer drowns, becomes a corpse and stops exploration");
+        Check(g.Page=="game-over" && g.Sound.Song==Expedition.GameOverSong && Hp()==0 && v.Current(1).Conditions==CombatCondition.DeadCorpse,
+            "Exhausted last swimmer drowns, becomes a corpse and opens Game Over with song 32");
         await Tap(Key.F9);
         Check(g.Page=="" && Hp()==2 && q.Travel.Mode==TravelMode.Swim && q.Party.Elapsed==savedClock,
             "F9 restores the saved HP, clock fraction and swim pose without an entry hit");
         g._Process(4);
-        Check(Hp()==2,"Four more seconds keep the saved partial clock below its next tick");
+        Check(Hp()==2 && g.Sound.Song!=Expedition.GameOverSong,
+            "Four more seconds keep the saved partial clock below its next tick and restore map music");
         g._Process(1);
         Check(Hp()==1,"The first five-minute boundary after reloading charges exactly once");
 

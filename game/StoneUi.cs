@@ -463,13 +463,14 @@ internal static class StoneUi
         Action<int>? onScroll = null, Action? onDoubleClick = null, Action? onRightClick = null,
         Action<string>? onDrop = null, bool draggable = false, bool eligible = false, bool dimmed = false,
         Action? onHoverEnter = null, Action? onHoverExit = null, bool showUnidentifiedMark = false,
-        int maxIconSize = 44)
+        int maxIconSize = 44, Func<string, bool>? canDrop = null)
     {
         var cell = Interface.Put(parent, new StoneItemCell(selected, eligible, dimmed)
         {
             Name = key,
             SlotKey = key,
             DropItem = onDrop,
+            CanAcceptDrop = canDrop,
             CanDrag = (draggable || onDrop != null) && !slot.Empty && !slot.Immovable,
             TooltipText = GameText.T(tip),
             MouseDefaultCursorShape = Control.CursorShape.PointingHand,

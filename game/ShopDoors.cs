@@ -148,7 +148,8 @@ public partial class Expedition
             int cy=48+row*(cardH+cardGap);
             var card=StoneUi.Well(membersPanel,cx,cy,cardW,cardH);
             if (id==SelectedMemberId) card.AmberGlow=true;
-            var pTex=StoneUi.Tex(MemberPortrait(id,RestoredArtwork));
+            string pPath=MemberPortrait(id,PortraitsRedrawn);
+            var pTex=StoneUi.Tex(pPath);
             if (pTex!=null)
             {
                 Put(card,new TextureRect
@@ -156,7 +157,7 @@ public partial class Expedition
                     Texture=pTex,
                     ExpandMode=TextureRect.ExpandModeEnum.IgnoreSize,
                     StretchMode=TextureRect.StretchModeEnum.KeepAspectCentered,
-                    TextureFilter=TextureFilterEnum.Nearest,
+                    TextureFilter=Interface.PortraitFilter(pTex,pPath),
                     MouseFilter=MouseFilterEnum.Ignore
                 },8,8,40,42);
             }

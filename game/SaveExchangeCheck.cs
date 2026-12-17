@@ -159,11 +159,111 @@ public partial class RouteCheck
             "The installation and individual slot both resolve to the populated German folder with its current native title.");
         File.WriteAllText(Path.Combine(_out,"native-export.txt"),first.Directory);
         var savedSlot=g.QuickLoadSlot()!;
+        Check(savedSlot.Number==NativeSaveSlots.QuicksaveSlot,"Quick save uses the dedicated Quicksave slot (Save.29) instead of overwriting manual slots.");
         var newer=NativeSaveSlots.Export(Checkpoint.Capture(g),PortableSaves.Folder);
+        Check(newer.Number==1,"Manual save allocates Save.01 cleanly alongside Quicksave.");
+        g.RememberLocalSlot(newer);
+        Check(PortableSaves.Latest()?.Number==newer.Number &&
+            File.ReadAllBytes(Path.Combine(PortableSaves.Folder,"Saves"))[1]==newer.Number,
+            "Selecting a manual slot records it in both native save indexes.");
+
+        // Verify Autosave preference persistence (default 10 min, Off/10/20/30).
+        string autoCfg=Path.Combine(_out,"autosave-prefs-"+Guid.NewGuid().ToString("N")+".cfg");
+        var freshPrefs=new ExplorerPreferences(autoCfg);
+        Check(freshPrefs.AutosaveMinutes==10,"Autosave interval defaults to 10 minutes.");
+        freshPrefs.AutosaveMinutes=20;
+        Check(freshPrefs.Save()==Error.Ok && new ExplorerPreferences(autoCfg).AutosaveMinutes==20,
+            "Autosave interval persists cleanly across reloads.");
+
+        // Verify Autosave defers while busy (menus) and triggers cleanly upon safe exploration.
+        Check(NativeSaveSlots.FindSlot(PortableSaves.Folder,NativeSaveSlots.AutosaveSlot)==null,"No autosave exists before the timer elapses.");
+        await Tap(Key.Escape);
+        Check(g.Page=="explore-menu" && !g.TickAutosave(605) &&
+            NativeSaveSlots.FindSlot(PortableSaves.Folder,NativeSaveSlots.AutosaveSlot)==null,
+            "Autosave defers while a menu is open instead of saving mid-UI.");
+        await Tap(Key.Escape);
+        Check(g.Page=="" && NativeSaveSlots.FindSlot(PortableSaves.Folder,NativeSaveSlots.AutosaveSlot)!=null,
+            "Deferred autosave runs automatically on the first frame once safe exploration resumes.");
+        var autoSlot=NativeSaveSlots.FindSlot(PortableSaves.Folder,NativeSaveSlots.AutosaveSlot)
+            ?? throw new InvalidDataException("Expected Autosave slot Save.30 to exist.");
+        Check(PortableSaves.Latest()?.Number==NativeSaveSlots.AutosaveSlot &&
+            NativeSaveSlots.FindSlot(PortableSaves.Folder,NativeSaveSlots.QuicksaveSlot)!=null &&
+            NativeSaveSlots.FindSlot(PortableSaves.Folder,1)!=null,
+            "Autosave writes dedicated Save.30, becomes the latest Continue target, and leaves Quicksave and manual Slot 01 intact.");
+
+        // Verify Quicksave + Autosave pinned at top, clean labels, and Autosave read-only on Save tab.
+        await Tap(Key.Escape); await PressControl("ActionSave");
+        var pinnedList=ExchangeControl<ItemList>("ExchangeSlots");
+        Check(pinnedList.ItemCount>=3 &&
+            pinnedList.GetItemText(0).StartsWith("Quicksave",StringComparison.Ordinal) &&
+            pinnedList.GetItemText(1).StartsWith("Autosave",StringComparison.Ordinal) &&
+            pinnedList.GetItemText(2).StartsWith("Slot 01",StringComparison.Ordinal) &&
+            !pinnedList.GetItemText(0).Contains("29",StringComparison.Ordinal) &&
+            !pinnedList.GetItemText(1).Contains("30",StringComparison.Ordinal),
+            "Save/Load browser pins Quicksave and Autosave at the top with clean labels and no Slot 29/30 numbering.");
+        await Capture("save-slots-pinned");
+        pinnedList.Select(1); pinnedList.EmitSignal(ItemList.SignalName.ItemSelected,1L); await Frames(1);
+        Check(!ExchangeControl<Button>("ImportSlot").Disabled &&
+            ExchangeControl<Button>("ReplaceSlot").Disabled &&
+            ExchangeControl<Button>("RenameSlot").Disabled &&
+            ExchangeControl<Label>("ExchangeStatus").Text==GameText.T("Autosave is managed automatically and cannot be overwritten manually."),
+            "Autosave is loadable but read-only (cannot be replaced or renamed) on the Save tab.");
+        bool rejectedAutoReplace=false, rejectedAutoRename=false;
+        try { NativeSaveSlots.Replace(Checkpoint.Capture(g),autoSlot); } catch (IOException) { rejectedAutoReplace=true; }
+        try { NativeSaveSlots.Rename(autoSlot,"Custom"); } catch (IOException) { rejectedAutoRename=true; }
+        Check(rejectedAutoReplace && rejectedAutoRename,"NativeSaveSlots rejects manual overwrite and rename of Autosave.");
+        pinnedList.Select(0); pinnedList.EmitSignal(ItemList.SignalName.ItemSelected,0L); await Frames(1);
+        Check(!ExchangeControl<Button>("ReplaceSlot").Disabled && ExchangeControl<Button>("RenameSlot").Disabled,
+            "Quicksave is replaceable on the Save tab without allowing manual rename.");
+        await Tap(Key.Escape); await Tap(Key.Escape);
+
+        // Verify Game Over screen (music 32, Esc guard, Load Game -> Esc return, Autosave fallback, disabled Quick Load).
+        g.ShowGameOver("Your party has fallen in battle."); await Frames(2);
+        Check(g.Page=="game-over" && g.Sound.Song==Expedition.GameOverSong &&
+            ExchangeControl<Label>("GameOverHeading").Text==GameText.T("YOU HAVE DIED") &&
+            !ExchangeControl<Button>("GameOverQuickLoad").Disabled &&
+            ExchangeControl<Label>("GameOverQuickTarget").Text.Contains("Quicksave",StringComparison.Ordinal),
+            "Game Over opens with YOU HAVE DIED, song 32, and Quick Load targeting Quicksave.");
+        await Capture("game-over-screen");
+        await Tap(Key.Escape);
+        Check(g.Page=="game-over","Pressing Escape directly on Game Over does not dismiss it into a dead world.");
+        await PressControl("GameOverLoad");
+        Check(g.Page=="save-exchange" && ExchangeControl<Button>("ExportSlot").Disabled &&
+            ExchangeControl<ItemList>("ExchangeSlots").GetItemText(0).StartsWith("Quicksave",StringComparison.Ordinal),
+            "Game Over Load Game opens the Dusk Stone load browser with Quicksave pinned at top.");
+        await Tap(Key.Escape);
+        Check(g.Page=="game-over" && g.Sound.Song==Expedition.GameOverSong,
+            "Escape from the Load browser returns cleanly to Game Over with song 32 continuing.");
+
+        string quickStash=Path.Combine(_out,"stash-quick-"+Guid.NewGuid().ToString("N"));
+        string autoStash=Path.Combine(_out,"stash-auto-"+Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.Move(savedSlot.Directory,quickStash);
+            g.ShowGameOver(); await Frames(1);
+            Check(!ExchangeControl<Button>("GameOverQuickLoad").Disabled &&
+                ExchangeControl<Label>("GameOverQuickTarget").Text.Contains("Autosave",StringComparison.Ordinal),
+                "Without a Quicksave, Game Over Quick Load falls back cleanly to Autosave.");
+            Directory.Move(autoSlot.Directory,autoStash);
+            g.ShowGameOver(); await Frames(1);
+            Check(ExchangeControl<Button>("GameOverQuickLoad").Disabled &&
+                ExchangeControl<Label>("GameOverQuickTarget").Text==GameText.T("No quicksave or autosave available."),
+                "When neither Quicksave nor Autosave exists, Game Over Quick Load is cleanly disabled.");
+        }
+        finally
+        {
+            if (Directory.Exists(quickStash) && !Directory.Exists(savedSlot.Directory)) Directory.Move(quickStash,savedSlot.Directory);
+            if (Directory.Exists(autoStash) && !Directory.Exists(autoSlot.Directory)) Directory.Move(autoStash,autoSlot.Directory);
+        }
+        await Tap(Key.F9); await Frames(2);
+        Check(g.Page=="" && g.Sound.Song!=Expedition.GameOverSong,
+            "Quick Load (F9) from Game Over reloads Quicksave and restores map music.");
+
+        System.Threading.Thread.Sleep(50);
+        NativeSaveSlots.Replace(Checkpoint.Capture(g),newer);
         g.RememberLocalSlot(savedSlot);
-        Check(newer.Number!=savedSlot.Number && PortableSaves.Latest()?.Number==savedSlot.Number &&
-            File.ReadAllBytes(Path.Combine(PortableSaves.Folder,"Saves"))[1]==savedSlot.Number,
-            "The active slot is recorded in both native indexes even when a different slot was written more recently.");
+        Check(newer.Number!=savedSlot.Number && PortableSaves.Latest()?.Number==savedSlot.Number,
+            "The active Quicksave slot remains the Continue target even when a manual slot was written more recently.");
         GD.Print("Native test export: "+first.Directory);
     }
 

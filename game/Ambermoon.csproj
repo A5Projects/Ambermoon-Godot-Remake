@@ -4,6 +4,7 @@
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <Nullable>enable</Nullable>
     <NuGetAudit>false</NuGetAudit>
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
     <RootNamespace>AmbermoonPort</RootNamespace>
     <ExcludeChecks Condition="'$(ExcludeChecks)' == ''">false</ExcludeChecks>
   </PropertyGroup>

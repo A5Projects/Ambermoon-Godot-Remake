@@ -144,6 +144,13 @@ internal sealed partial class InventoryScreen
         Render();
     }
 
+    private Expedition? FindHost()
+    {
+        for (Node? n = _parent; n != null; n = n.GetParent())
+            if (n is Expedition exp) return exp;
+        return null;
+    }
+
     private void Use(bool worn, int index)
     {
         var cell = (worn ? _state.Worn : _state.Bag)[index];
@@ -179,6 +186,8 @@ internal sealed partial class InventoryScreen
             Render();
             return;
         }
+        if (!worn && (cell.Flags & 2) == 0 && FindHost() is { } host && host.TryUseItemOnMap(cell.Id))
+            return;
         if (!worn && cell.Id == 243 && _journey != null) { TriggerItemMagicOrConsumable(false, index); return; }
         if (!worn && _journey != null && CampaignTransport.Item(cell.Id) is { } travelItem)
         {
@@ -523,7 +532,7 @@ internal sealed partial class InventoryScreen
             int curHp = Math.Min(vitals?.Hp ?? member.Hp, maxHp);
             int curSp = Math.Min(vitals?.Sp ?? member.Sp, maxSp);
             int half = (sw - 32) / 2;
-            StoneUi.Body(statsWell, GameText.F($"HP {curHp}/{maxHp}"), 12, 9, half, 20, 13, StoneUi.Good, wrap: false, translate: false);
+            StoneUi.Body(statsWell, GameText.F($"HP {curHp}/{maxHp}"), 12, 9, half, 20, 13, curHp <= 0 ? StoneUi.Warn : StoneUi.Good, wrap: false, translate: false);
             StoneUi.Body(statsWell, $"SP {curSp}/{maxSp}", 20 + half, 9, half, 20, 13, StoneUi.Mana, wrap: false, translate: false);
             StoneUi.Body(statsWell, GameText.F($"ATK {atk}"), 12, 34, half, 20, 13, StoneUi.Ivory, wrap: false, translate: false);
             StoneUi.Body(statsWell, GameText.F($"DEF {def}"), 20 + half, 34, half, 20, 13, StoneUi.Ivory, wrap: false, translate: false);
@@ -679,8 +688,14 @@ internal sealed partial class InventoryScreen
         bool isReadable = !_worn && selDef?.ReadText != null;
         bool isTorch = !_inCombat && selected.Id == 130 && _journey != null;
         bool isLantern = !_inCombat && !_worn && selected.Id == 243 && _journey != null;
+        bool canUseOnMap = !_inCombat && selDef != null && (selected.Flags & 2) == 0
+            && FindHost()?.CanUseItemOnMap(selDef.Id) == true;
 
-        if (isTorch)
+        if (canUseOnMap && (isEquippable || _worn))
+        {
+            StoneUi.BarButton(rightPanel, "Use", 14, actY, btnW, 38, () => FindHost()?.TryUseItemOnMap(selected.Id), name: "UseMagicItem", accent: true);
+        }
+        else if (isTorch)
         {
             StoneUi.BarButton(rightPanel, "Light torch", 14, actY, btnW, 38, () => TriggerItemMagicOrConsumable(_worn, _selected), name: "LightItem");
         }
@@ -698,15 +713,16 @@ internal sealed partial class InventoryScreen
         }
 
         string useLabel = _worn ? "Remove"
+            : canUseOnMap && !isEquippable ? "Use"
             : isLantern ? "Light lantern"
             : isScroll ? "Learn"
             : isReadable ? "Read"
             : isSpecial || (!isEquippable && isUsable) ? "Use"
             : "Equip";
-        bool useDisabled = selected.Empty || !_worn && !isLantern && !isScroll && !isReadable && !isUsable && !isSpecial && !isEquippable;
+        bool useDisabled = selected.Empty || !_worn && !canUseOnMap && !isLantern && !isScroll && !isReadable && !isUsable && !isSpecial && !isEquippable;
 
         StoneUi.BarButton(rightPanel, useLabel, 22 + btnW, actY, rightW - 36 - btnW, 38,
-            () => { if (_selected >= 0) Use(_worn, _selected); },
+            () => { if (_selected >= 0) { if (!_worn && canUseOnMap && isEquippable) EquipFromPack(_selected); else Use(_worn, _selected); } },
             name: "UseItem", disabled: useDisabled, accent: true);
     }
 
@@ -912,20 +928,35 @@ internal sealed partial class InventoryScreen
 
         int big = _dropGold ? 100 : 10, small = _dropGold ? 10 : 1;
         void Step(int delta) { _dropAmount = Math.Clamp(_dropAmount + delta, 1, maxDrop); _message = ""; Render(); }
+        void SetDrop(int value) { _dropAmount = Math.Clamp(value, 1, maxDrop); _message = ""; Render(); }
+        static void BindRightClick(Button btn, Action onRight)
+        {
+            btn.GuiInput += ev =>
+            {
+                if (btn.Disabled || ev is not InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true }) return;
+                btn.AcceptEvent();
+                onRight();
+            };
+        }
 
         int stepY = 172;
         int totalStepW = w - 32;
         int bW = Math.Clamp((totalStepW - 76) / 5, 38, 60);
         int x = 16;
-        StoneUi.BarButton(panel, $"-{big}", x, stepY, bW, 32, () => Step(-big), disabled: avail == 0, fontSize: 11, translate: false); x += bW + 4;
-        StoneUi.BarButton(panel, $"-{small}", x, stepY, bW, 32, () => Step(-small), disabled: avail == 0, fontSize: 11, translate: false); x += bW + 4;
+        var bigDown = StoneUi.BarButton(panel, $"-{big}", x, stepY, bW, 32, () => Step(-big), name: "DropAmountBigDown", disabled: avail == 0, tip: "Decrease (Right-click: 1)", fontSize: 11, translate: false); x += bW + 4;
+        var smallDown = StoneUi.BarButton(panel, $"-{small}", x, stepY, bW, 32, () => Step(-small), name: "DropAmountDown", disabled: avail == 0, tip: "Decrease (Right-click: 1)", fontSize: 11, translate: false); x += bW + 4;
+        BindRightClick(bigDown, () => SetDrop(1));
+        BindRightClick(smallDown, () => SetDrop(1));
         int amtW = Math.Max(54, totalStepW - bW * 5 - 20);
         var amtWell = StoneUi.Well(panel, x, stepY, amtW, 32);
-        StoneUi.Heading(amtWell, (avail == 0 ? 0 : _dropAmount).ToString(), 2, 0, amtW - 4, 32, 13, StoneUi.Amber, HorizontalAlignment.Center, translate: false);
+        var dropAmtLbl = StoneUi.Heading(amtWell, (avail == 0 ? 0 : _dropAmount).ToString(), 2, 0, amtW - 4, 32, 13, StoneUi.Amber, HorizontalAlignment.Center, translate: false);
+        dropAmtLbl.Name = "DropFundsAmount";
         x += amtW + 4;
-        StoneUi.BarButton(panel, $"+{small}", x, stepY, bW, 32, () => Step(small), disabled: avail == 0, fontSize: 11, translate: false); x += bW + 4;
-        StoneUi.BarButton(panel, $"+{big}", x, stepY, bW, 32, () => Step(big), disabled: avail == 0, fontSize: 11, translate: false); x += bW + 4;
-        StoneUi.BarButton(panel, "Max", x, stepY, Math.Max(bW, w - 16 - x), 32, () => { _dropAmount = maxDrop; _message = ""; Render(); }, disabled: avail == 0, fontSize: 11, translate: false);
+        var smallUp = StoneUi.BarButton(panel, $"+{small}", x, stepY, bW, 32, () => Step(small), name: "DropAmountUp", disabled: avail == 0, tip: "Increase (Right-click: Max)", fontSize: 11, translate: false); x += bW + 4;
+        var bigUp = StoneUi.BarButton(panel, $"+{big}", x, stepY, bW, 32, () => Step(big), name: "DropAmountBigUp", disabled: avail == 0, tip: "Increase (Right-click: Max)", fontSize: 11, translate: false); x += bW + 4;
+        BindRightClick(smallUp, () => SetDrop(maxDrop));
+        BindRightClick(bigUp, () => SetDrop(maxDrop));
+        StoneUi.BarButton(panel, "Max", x, stepY, Math.Max(bW, w - 16 - x), 32, () => SetDrop(maxDrop), name: "DropFundsMax", disabled: avail == 0, fontSize: 11, translate: false);
 
         long freed = avail == 0 ? 0 : (long)_dropAmount * unitWeight;
         StoneUi.Body(panel, GameText.F($"Frees {freed / 1000.0:0.0} kg"), 16, 214, w - 32, 22, 12, StoneUi.Muted, wrap: false, translate: false, align: HorizontalAlignment.Center);

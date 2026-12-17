@@ -447,6 +447,75 @@ internal sealed partial class InventoryState
         return GameText.F($"Took {qty} {GameText.T(gold ? "gold" : "rations")}.");
     }
 
+    internal string StoreInChest(int chestId, int packIndex, int n, InventoryState? donor = null, int targetSlot = -1) =>
+        StoreInChest(Chest(chestId), packIndex, n, c => _chests[chestId] = c, donor, allowImportant: true, targetSlot: targetSlot);
+
+    internal string StoreInChest(InventoryChestStock chest, int packIndex, int n, Action<InventoryChestStock> update,
+        InventoryState? donor = null, bool allowImportant = true, int targetSlot = -1)
+    {
+        donor ??= this;
+        if (packIndex < 0 || packIndex >= donor.Bag.Length) return "Select an item to store.";
+        var slot = donor.Bag[packIndex];
+        if (slot.Empty || n <= 0 || n > slot.Amount) return "Choose an available quantity.";
+        if (slot.Immovable) return "That item cannot be moved.";
+        var item = Items.Get(slot.Id);
+        if (!allowImportant && (item.Flags & 2) == 0) return "Important items cannot be left here.";
+
+        InventorySlot[]? nextSlots = null;
+        if (targetSlot >= 0 && targetSlot < chest.Slots.Length)
+        {
+            var dest = chest.Slots[targetSlot];
+            if (dest.Empty)
+            {
+                if (item.Stackable || n == 1)
+                {
+                    nextSlots = (InventorySlot[])chest.Slots.Clone();
+                    nextSlots[targetSlot] = slot with { Amount = n };
+                }
+            }
+            else if (item.Stackable && dest.Matches(slot) && dest.Amount + n <= 99)
+            {
+                nextSlots = (InventorySlot[])chest.Slots.Clone();
+                nextSlots[targetSlot] = dest with { Amount = dest.Amount + n };
+            }
+        }
+        nextSlots ??= Insert(chest.Slots, slot, n);
+        if (nextSlots == null) return "The chest is full.";
+
+        donor.Bag[packIndex] = slot.Less(n);
+        update(chest with { Slots = nextSlots });
+        donor.SaveMemberItems();
+        EquipmentMoved?.Invoke();
+        return n == 1
+            ? GameText.F($"Stored {item.Title}.")
+            : GameText.F($"Stored {item.Title} ×{n}.");
+    }
+
+    internal string StoreFunds(int chestId, bool gold, int amount, InventoryState? donor = null) =>
+        StoreFunds(Chest(chestId), gold, amount, c => _chests[chestId] = c, donor);
+
+    internal string StoreFunds(InventoryChestStock chest, bool gold, int amount, Action<InventoryChestStock> update, InventoryState? donor = null)
+    {
+        donor ??= this;
+        var purse = Purse(donor.OwnerId);
+        int available = gold ? purse.Gold : purse.Food;
+        if (available <= 0) return gold ? "No gold to store." : "No rations to store.";
+        int existing = gold ? chest.Gold : chest.Food;
+        int room = Math.Max(0, ushort.MaxValue - existing);
+        if (room <= 0) return "The chest is full.";
+        int qty = Math.Clamp(amount, 0, Math.Min(available, room));
+        if (qty <= 0) return "Choose an available quantity.";
+
+        var updated = gold ? purse with { Gold = purse.Gold - qty } : purse with { Food = purse.Food - qty };
+        SetPurse(donor.OwnerId, updated);
+        if (donor != this) donor.SetPurse(donor.OwnerId, updated);
+        update(gold ? chest with { Gold = existing + qty } : chest with { Food = existing + qty });
+        if (gold) CoinsExchanged?.Invoke(); else EquipmentMoved?.Invoke();
+        return gold
+            ? GameText.F($"Stored {qty} gold.")
+            : GameText.F($"Stored {qty} {(qty == 1 ? GameText.T("ration") : GameText.T("rations"))}.");
+    }
+
     internal bool OffHandOccupied => !Worn[RightHand].Empty && Items.Get(Worn[RightHand].Id).Hands == 2;
     internal string Equip(int index, int target = -1) => Equip(index,out _,target);
     internal string Equip(int index,out int equippedSlot,int target = -1)

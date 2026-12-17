@@ -71,8 +71,8 @@ public partial class RouteCheck
         g.ExecuteCommand("godmode 1"); await Tap(Key.Escape);
         Check(g.Page=="combat" && g.BattleGodMode,"Godmode can be enabled without abandoning the fight");
         await Tap(Key.F10); PressPartyButton("Quick load   F9"); await Frames(3);
-        Check(!g.CombatActive && g.Page=="" && g.MapId==263 && finished==0 && !pack.HasItem(284),
-            "Loading from combat settings returns to the saved party without resolving the discarded battle");
+        Check(!g.CombatActive && g.Page=="" && g.MapId==263 && finished==0 && !pack.HasItem(284) && !g.BattleGodMode,
+            "Loading from combat settings returns to the saved party without resolving the discarded battle and resets godmode");
         Start();
         await Tap(Key.F9);
         Check(!g.CombatActive && finished==0,"F9 also loads directly from the battlefield");

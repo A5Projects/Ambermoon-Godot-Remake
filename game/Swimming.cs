@@ -87,8 +87,7 @@ public partial class Expedition
             (member.Conditions&incapacitated)==0);
         string message=GameText.F($"{string.Join(", ",drowned)} drowned.");
         if(survivor) ShowPage("swim-loss","Swimming",message,null,"Continue",ClosePage);
-        else ShowPage("drowned","The party has fallen",message,null,"Load journey",LoadJourney,
-            "Start again",()=>GetTree().ReloadCurrentScene());
+        else ShowGameOver(message);
         return true;
     }
 
@@ -97,6 +96,7 @@ public partial class Expedition
         if(slots==0) return false;
         // Waiting advances full game-clock slots and restarts the eight-second idle timer.
         Journal.Party.Elapsed=(Math.Floor(Journal.Party.Elapsed/8)+slots)*8;
+        if (Journal.Spoils.PruneExpired(Journal.Party.Elapsed)) RefreshEncounterLoot();
         bool drowned=DamageSwimmers(slots);
         if(!drowned) UpdateFatigue();
         return drowned;

@@ -98,7 +98,7 @@ internal static class NativeSaveBrowser
                 string requested = Path.GetFileName(Path.TrimEndingDirectorySeparator(entry.Text.Trim()));
                 slots = NativeSaveSlots.List(path);
                 entry.Text = directory = path;
-                foreach (var s in slots) list.AddItem(GameText.F($"Slot {s.Number:00}    {(s.Name.Length == 0 ? GameText.T("Ambermoon journey") : s.Name)}"));
+                foreach (var s in slots) list.AddItem(NativeSaveSlots.FormatListLabel(s));
                 if (slots.Length > 0)
                 {
                     int sel = Array.FindIndex(slots, s => string.Equals(Path.GetFileName(s.Directory), requested, StringComparison.OrdinalIgnoreCase));
@@ -117,7 +117,9 @@ internal static class NativeSaveBrowser
             read.Disabled = selection.Length == 0;
             bool canWriteFolder = directory.Length > 0 && NativeSaveSlots.CanWriteEdition(directory);
             write.Disabled = !canExport || !canWriteFolder;
-            replace.Disabled = write.Disabled || read.Disabled || slots[selection[0]].Number > 30;
+            bool selectedAutosave = !read.Disabled && NativeSaveSlots.IsAutosave(slots[selection[0]].Number);
+            bool selectedQuicksave = !read.Disabled && NativeSaveSlots.IsQuicksave(slots[selection[0]].Number);
+            replace.Disabled = write.Disabled || read.Disabled || slots[selection[0]].Number > NativeSaveSlots.QuicksaveSlot || selectedAutosave;
             bool classic = false;
             try { classic = !read.Disabled && CampaignEdition.Advanced && !NativeSave.IsAdvancedSlot(slots[selection[0]].Directory); }
             catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
@@ -138,12 +140,17 @@ internal static class NativeSaveBrowser
                 if (renameBtn != null) renameBtn.Disabled = true;
                 status.Text = GameText.T("Choose the Advanced game folder to save this journey.");
             }
+            else if (selectedAutosave && canExport)
+            {
+                if (renameBtn != null) renameBtn.Disabled = true;
+                status.Text = GameText.T("Autosave is managed automatically and cannot be overwritten manually.");
+            }
             else
             {
                 if (renameBtn != null)
                 {
                     string typed = NativeSaveSlots.SanitizeName(nameInput?.Text);
-                    renameBtn.Disabled = rename == null || replace.Disabled || typed.Length == 0 || typed == slots[selection[0]].Name;
+                    renameBtn.Disabled = rename == null || replace.Disabled || selectedQuicksave || typed.Length == 0 || typed == slots[selection[0]].Name;
                 }
                 if (slots.Length > 0) status.Text = "";
             }
@@ -185,11 +192,13 @@ internal static class NativeSaveBrowser
             var selection = list.GetSelectedItems();
             if (selection.Length == 0 || replace.Disabled) return;
             var target = slots[selection[0]];
-            string typed = userEditedName ? NativeSaveSlots.SanitizeName(nameInput?.Text) : "";
+            string typed = userEditedName && !NativeSaveSlots.IsQuicksave(target.Number) ? NativeSaveSlots.SanitizeName(nameInput?.Text) : "";
             string? nextName = typed.Length > 0 ? typed : null;
-            string dialogText = nextName != null && nextName != target.Name
-                ? GameText.F($"Replace slot {target.Number:00} ({target.Name}) as “{nextName}”?")
-                : GameText.F($"Replace slot {target.Number:00} ({target.Name}) with this journey?");
+            string dialogText = NativeSaveSlots.IsQuicksave(target.Number)
+                ? GameText.F($"Replace quicksave ({target.Name}) with this journey?")
+                : nextName != null && nextName != target.Name
+                    ? GameText.F($"Replace slot {target.Number:00} ({target.Name}) as “{nextName}”?")
+                    : GameText.F($"Replace slot {target.Number:00} ({target.Name}) with this journey?");
 
             var host = modalHost ?? parent;
             var modal = new ColorRect
@@ -257,7 +266,9 @@ internal static class NativeSaveBrowser
                 if (idx >= 0) list.Select(idx);
                 if (nameInput != null) nameInput.Text = saved.Name;
                 UpdateButtons();
-                status.Text = GameText.F($"Journey saved in Save.{saved.Number:00} ({saved.Name}).");
+                status.Text = NativeSaveSlots.IsQuicksave(saved.Number)
+                    ? GameText.F($"Quicksave saved ({saved.Name}).")
+                    : GameText.F($"Journey saved in Save.{saved.Number:00} ({saved.Name}).");
             }
             catch (Exception e) { status.Text = GameText.T(e.Message); }
         }

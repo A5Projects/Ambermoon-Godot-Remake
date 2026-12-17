@@ -3,15 +3,17 @@ using Godot;
 public partial class Expedition
 {
     bool _exchangeFromOptions;
+    bool _returnToGameOver;
     string? _browsedSaveFolder;
 
     internal void OpenNativeLoadBrowser() => OpenSaveExchange(false, local: true, loadOnly: true);
 
-    void OpenSaveExchange(bool fromOptions, bool local = false, bool loadOnly = false)
+    void OpenSaveExchange(bool fromOptions, bool local = false, bool loadOnly = false, bool fromGameOver = false)
     {
         _exchangeFromOptions = fromOptions;
-        bool combatMode = CombatActive || _returnToDefeat;
-        bool canSave = !loadOnly && !CombatActive && !_returnToDefeat;
+        _returnToGameOver = fromGameOver;
+        bool combatMode = CombatActive || _returnToDefeat || _returnToGameOver;
+        bool canSave = !loadOnly && !CombatActive && !_returnToDefeat && !_returnToGameOver;
         string initialFolder = local ? PortableSaves.Folder : _browsedSaveFolder ?? PortableSaves.Folder;
 
         string? suggestedName = canSave ? NativeSaveSlots.DefaultNameForMap(MapId) : null;
@@ -23,7 +25,7 @@ public partial class Expedition
             Items.Title(WorldAtlas.Find(MapId)?.Name ?? ""),
             onRailPick: combatMode ? null : id => SelectMember(id),
             activeRailId: CombatActive ? (_fighter?.Id ?? SelectedMemberId) : SelectedMemberId,
-            onResize: () => OpenSaveExchange(fromOptions, local, loadOnly));
+            onResize: () => OpenSaveExchange(fromOptions, local, loadOnly, fromGameOver));
         NativeSaveBrowser.Open(stage, initialFolder, loadOnly, LeaveSaveExchange, Load,
             canSave ? Save : null, () => _quickSlot, bounds: new Rect2I(10, 10, w - 20, h - 20),
             rename: canSave ? Rename : null, defaultSaveName: suggestedName,
@@ -34,9 +36,7 @@ public partial class Expedition
             if (!LoadNativeJourney(slot.Directory)) return false;
             _browsedSaveFolder = folder;
             RememberLocalSlot(slot);
-            Notify(slot.Name.Length > 0
-                ? GameText.F($"Loaded slot {slot.Number:00}   ·   ") + slot.Name
-                : GameText.F($"Loaded slot {slot.Number:00}"));
+            Notify(NativeSaveSlots.LoadedToast(slot, slot.Name));
             return true;
         }
 
@@ -67,6 +67,11 @@ public partial class Expedition
             bool defeat = _returnToDefeat;
             OpenOptions();
             _returnToDefeat = defeat;
+        }
+        else if (_returnToGameOver)
+        {
+            _returnToGameOver = false;
+            ShowGameOver(_gameOverCause);
         }
         else ReturnFromMenuPage();
     }

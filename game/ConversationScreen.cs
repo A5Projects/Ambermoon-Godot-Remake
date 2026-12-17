@@ -21,7 +21,7 @@ public partial class Expedition
         if (!_dialogue.SharesLanguage(Journal,speaker))
         {
             ShowPage("language",_dialogue.Name(speaker),"You do not speak the same language.",
-                _dialogue.Portrait(speaker,RestoredArtwork),"Return",ClosePage);
+                _dialogue.Portrait(speaker,PortraitsRedrawn),"Return",ClosePage);
             return;
         }
         _speaker = speaker;
@@ -43,7 +43,7 @@ public partial class Expedition
             action="Take items";
             next=()=> {
                 AcknowledgeReply(takeItems:true);
-                ShowPage(page,_dialogue.Name(_speaker),reply.Text,_dialogue.Portrait(_speaker,RestoredArtwork),"Farewell",Farewell);
+                ShowPage(page,_dialogue.Name(_speaker),reply.Text,_dialogue.Portrait(_speaker,PortraitsRedrawn),"Farewell",Farewell);
             };
         }
         else if (reply.EndsConversation)
@@ -51,7 +51,7 @@ public partial class Expedition
             action="Leave";
             next=ClosePage;
         }
-        ShowPage(page,_dialogue.Name(_speaker),reply.Text,_speaker == 1 ? GrandfatherPortrait : _dialogue.Portrait(_speaker,RestoredArtwork),action,next);
+        ShowPage(page,_dialogue.Name(_speaker),reply.Text,_speaker == 1 ? GrandfatherPortrait : _dialogue.Portrait(_speaker,PortraitsRedrawn),action,next);
     }
 
     private void AcknowledgeReply(bool takeItems=false)
@@ -603,22 +603,36 @@ public partial class Expedition
         int maxAmt=Math.Max(1,Math.Max(partnerVal,compVal));
         _transferAmount=Math.Clamp(_transferAmount,1,Math.Max(1,Math.Min(65535,maxAmt)));
         void Step(int delta) { _transferAmount=Math.Clamp(_transferAmount+delta,1,65535); _transferStatus=""; refresh(); }
+        void SetTransfer(int value) { _transferAmount=Math.Clamp(value,1,65535); _transferStatus=""; refresh(); }
+        static void BindRightClick(Button btn,Action onRight)
+        {
+            btn.GuiInput+=ev=>
+            {
+                if (btn.Disabled || ev is not InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true }) return;
+                btn.AcceptEvent();
+                onRight();
+            };
+        }
         int big=gold ? 100 : 10, small=gold ? 10 : 1;
 
         int stepY=104;
         int totalStepW=w-32;
         int bW=Math.Clamp((totalStepW-116)/5,52,74);
         int x=16;
-        StoneUi.BarButton(panel,$"-{big}",x,stepY,bW,32,()=>Step(-big),translate:false); x+=bW+6;
-        StoneUi.BarButton(panel,$"-{small}",x,stepY,bW,32,()=>Step(-small),translate:false); x+=bW+6;
+        var bigDown=StoneUi.BarButton(panel,$"-{big}",x,stepY,bW,32,()=>Step(-big),name:"TransferAmountBigDown",tip:"Decrease (Right-click: 1)",translate:false); x+=bW+6;
+        var smallDown=StoneUi.BarButton(panel,$"-{small}",x,stepY,bW,32,()=>Step(-small),name:"TransferAmountDown",tip:"Decrease (Right-click: 1)",translate:false); x+=bW+6;
+        BindRightClick(bigDown,()=>SetTransfer(1));
+        BindRightClick(smallDown,()=>SetTransfer(1));
         int amtW=Math.Max(78,totalStepW-bW*5-30);
         var amtWell=StoneUi.Well(panel,x,stepY,amtW,32);
         var amtLbl=StoneUi.Heading(amtWell,_transferAmount.ToString(),4,0,amtW-8,32,14,StoneUi.Amber,HorizontalAlignment.Center,translate:false);
         amtLbl.Name="TransferAmount";
         x+=amtW+6;
-        StoneUi.BarButton(panel,$"+{small}",x,stepY,bW,32,()=>Step(small),translate:false); x+=bW+6;
-        StoneUi.BarButton(panel,$"+{big}",x,stepY,bW,32,()=>Step(big),translate:false); x+=bW+6;
-        StoneUi.BarButton(panel,"Max",x,stepY,Math.Max(bW,w-16-x),32,()=>{ _transferAmount=Math.Max(1,Math.Max(partnerVal,compVal)); _transferStatus=""; refresh(); },translate:false);
+        var smallUp=StoneUi.BarButton(panel,$"+{small}",x,stepY,bW,32,()=>Step(small),name:"TransferAmountUp",tip:"Increase (Right-click: Max)",translate:false); x+=bW+6;
+        var bigUp=StoneUi.BarButton(panel,$"+{big}",x,stepY,bW,32,()=>Step(big),name:"TransferAmountBigUp",tip:"Increase (Right-click: Max)",translate:false); x+=bW+6;
+        BindRightClick(smallUp,()=>SetTransfer(maxAmt));
+        BindRightClick(bigUp,()=>SetTransfer(maxAmt));
+        StoneUi.BarButton(panel,"Max",x,stepY,Math.Max(bW,w-16-x),32,()=>SetTransfer(maxAmt),name:"TransferAmountMax",translate:false);
 
         void MoveFunds(int fromId,int toId)
         {

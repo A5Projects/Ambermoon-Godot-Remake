@@ -82,10 +82,18 @@ internal static class Interface
         return label;
     }
 
+    public static CanvasItem.TextureFilterEnum PortraitFilter(Texture2D? texture, string path) =>
+        texture != null && texture.GetWidth() >= 128 &&
+        (path.Contains("/redrawn/", System.StringComparison.OrdinalIgnoreCase) ||
+         path.Contains("/redrawn_", System.StringComparison.OrdinalIgnoreCase))
+            ? CanvasItem.TextureFilterEnum.LinearWithMipmaps
+            : CanvasItem.TextureFilterEnum.Nearest;
+
     public static TextureRect Picture(Control parent, string path, int x, int y, int w, int h)
     {
-        return Put(parent, new TextureRect { Texture = GD.Load<Texture2D>(path),
-            TextureFilter = CanvasItem.TextureFilterEnum.Nearest, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+        var texture = GD.Load<Texture2D>(path);
+        return Put(parent, new TextureRect { Texture = texture,
+            TextureFilter = PortraitFilter(texture, path), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, MouseFilter = Control.MouseFilterEnum.Ignore }, x,y,w,h);
     }
 

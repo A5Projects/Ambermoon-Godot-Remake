@@ -19,13 +19,18 @@ public partial class Expedition : Control
     internal string Page { get; private set; } = "";
     private Artwork _artwork2D = Artwork.Redrawn;
     private Artwork _artwork3D = Artwork.Redrawn;
+    private Artwork _artworkPortraits = Artwork.Redrawn;
     private Artwork _lastClassic2D = Artwork.Original;
     private Artwork _lastClassic3D = Artwork.Original;
+    private Artwork _lastClassicPortraits = Artwork.Original;
     private Artwork ActiveArtwork => FirstPerson ? _artwork3D : _artwork2D;
     public bool RestoredArtwork => ActiveArtwork == Artwork.Redrawn;
     public bool Classic2x => ActiveArtwork == Artwork.Classic2x;
     internal Artwork Artwork2D => _artwork2D;
     internal Artwork Artwork3D => _artwork3D;
+    internal Artwork ArtworkPortraits => _artworkPortraits;
+    internal bool PortraitsRedrawn => _artworkPortraits == Artwork.Redrawn;
+    internal bool PortraitsClassic2x => _artworkPortraits == Artwork.Classic2x;
     internal bool SceneryNew => _preferences?.SceneryNew ?? true;
     internal Artwork SceneryArtwork => SceneryNew ? Artwork.Redrawn : _lastClassic3D;
     private SubViewport _up = null!, _down = null!;
@@ -37,7 +42,7 @@ public partial class Expedition : Control
     private StoneSurface _hintPanel = null!;
     private Panel _interactHint = null!;
     private Label _interactHintLabel = null!;
-    private string GrandfatherPortrait => _artwork2D switch {
+    private string GrandfatherPortrait => _artworkPortraits switch {
         Artwork.Redrawn => "res://art/house/redrawn_grandfather.png",
         Artwork.Classic2x => "res://art/classic2x/house/grandfather.png",
         _ => "res://art/house/grandfather.png",
@@ -55,6 +60,9 @@ public partial class Expedition : Control
     private double _messageTime;
     private double _hintUpdate;
     private double _overloadNoticeCooldown;
+    private double _autosaveElapsed;
+    private double _autosaveRetryCooldown;
+    private bool _autosaveDue;
     private int _fatigueStage;
     private double _fatigueTrackedSleep = -1;
     internal bool NoTired { get; set; }
@@ -86,8 +94,10 @@ public partial class Expedition : Control
         _preferences.Bindings.SyncInputMap();
         _artwork2D = _preferences.Artwork2D;
         _artwork3D = _preferences.Artwork3D;
+        _artworkPortraits = _preferences.ArtworkPortraits;
         if (_artwork2D != Artwork.Redrawn) _lastClassic2D = _artwork2D;
         if (_artwork3D != Artwork.Redrawn) _lastClassic3D = _artwork3D;
+        if (_artworkPortraits != Artwork.Redrawn) _lastClassicPortraits = _artworkPortraits;
         (_up, _upImage) = WorldView(new Vector2I(960, 696), false);
         (_down, _downImage) = WorldView(new Vector2I(828, 600), true);
         GetWindow().SizeChanged += ResizeCellarView;
@@ -312,6 +322,7 @@ public partial class Expedition : Control
     {
         if (_artwork2D != Artwork.Redrawn) _lastClassic2D = _artwork2D;
         if (_artwork3D != Artwork.Redrawn) _lastClassic3D = _artwork3D;
+        if (_artworkPortraits != Artwork.Redrawn) _lastClassicPortraits = _artworkPortraits;
         var scenery = SceneryArtwork;
         House.SetArtwork(_artwork2D);
         Cellar.SetArtwork(_artwork3D, scenery);
@@ -319,6 +330,7 @@ public partial class Expedition : Control
         _world?.SetArtwork(_artwork2D, _artwork3D, scenery);
         if (!InWorld && _localEnemies != null)
             _localEnemies.ShowActors(Journal.Events.Apply(WorldAtlas.Map(MapId)), _patrols, scenery, Journal.Party.Elapsed);
+        UpdateWorldLight();
         RefreshParty();
     }
 
@@ -326,6 +338,7 @@ public partial class Expedition : Control
     {
         _preferences.Artwork2D = _artwork2D;
         _preferences.Artwork3D = _artwork3D;
+        _preferences.ArtworkPortraits = _artworkPortraits;
         if (!fromHotkey || !ExplorerPreferences.IsAutomatedCheck) _preferences.Save();
     }
 
@@ -339,6 +352,13 @@ public partial class Expedition : Control
     internal void SetArtwork3D(Artwork artwork)
     {
         _artwork3D = artwork;
+        SaveArtworkPreferences(fromHotkey: false);
+        ApplyArtwork();
+    }
+
+    internal void SetArtworkPortraits(Artwork artwork)
+    {
+        _artworkPortraits = artwork;
         SaveArtworkPreferences(fromHotkey: false);
         ApplyArtwork();
     }
@@ -363,28 +383,24 @@ public partial class Expedition : Control
         if (!allowInPage && Page != "") return;
         bool lock2 = _preferences.LockArtwork2D;
         bool lock3 = _preferences.LockArtwork3D;
-        if (lock2 && lock3)
+        bool lockP = _preferences.LockArtworkPortraits;
+        if (lock2 && lock3 && lockP)
         {
-            Notify("2D and 3D artwork are locked");
+            Notify("2D, 3D, and portrait artwork are locked");
             return;
         }
+        bool goClassic = !lock2 && !lock3 ? RestoredArtwork
+            : !lock2 ? _artwork2D == Artwork.Redrawn
+            : !lock3 ? _artwork3D == Artwork.Redrawn
+            : _artworkPortraits == Artwork.Redrawn;
         bool changed3D = false;
-        if (!lock2 && !lock3)
+        if (!lock2) _artwork2D = goClassic ? _lastClassic2D : Artwork.Redrawn;
+        if (!lock3)
         {
-            bool goClassic = RestoredArtwork;
-            _artwork2D = goClassic ? _lastClassic2D : Artwork.Redrawn;
             _artwork3D = goClassic ? _lastClassic3D : Artwork.Redrawn;
             changed3D = true;
         }
-        else if (!lock2)
-        {
-            _artwork2D = _artwork2D == Artwork.Redrawn ? _lastClassic2D : Artwork.Redrawn;
-        }
-        else
-        {
-            _artwork3D = _artwork3D == Artwork.Redrawn ? _lastClassic3D : Artwork.Redrawn;
-            changed3D = true;
-        }
+        if (!lockP) _artworkPortraits = goClassic ? _lastClassicPortraits : Artwork.Redrawn;
         if (changed3D && !_preferences.LockScenery)
             _preferences.SceneryNew = _artwork3D == Artwork.Redrawn;
         SaveArtworkPreferences(fromHotkey: !allowInPage);
@@ -396,27 +412,23 @@ public partial class Expedition : Control
         if (!allowInPage && Page != "") return;
         bool lock2 = _preferences.LockArtwork2D;
         bool lock3 = _preferences.LockArtwork3D;
-        if (lock2 && lock3)
+        bool lockP = _preferences.LockArtworkPortraits;
+        if (lock2 && lock3 && lockP)
         {
-            Notify("2D and 3D artwork are locked");
+            Notify("2D, 3D, and portrait artwork are locked");
             return;
         }
-        if (!lock2 && !lock3)
+        var next = !lock2 && !lock3 ? (Classic2x ? Artwork.Original : Artwork.Classic2x)
+            : !lock2 ? (_artwork2D == Artwork.Classic2x ? Artwork.Original : Artwork.Classic2x)
+            : !lock3 ? (_artwork3D == Artwork.Classic2x ? Artwork.Original : Artwork.Classic2x)
+            : (_artworkPortraits == Artwork.Classic2x ? Artwork.Original : Artwork.Classic2x);
+        if (!lock2) _artwork2D = next;
+        if (!lock3)
         {
-            var next = Classic2x ? Artwork.Original : Artwork.Classic2x;
-            _artwork2D = next;
             _artwork3D = next;
             if (!_preferences.LockScenery) _preferences.SceneryNew = false;
         }
-        else if (!lock2)
-        {
-            _artwork2D = _artwork2D == Artwork.Classic2x ? Artwork.Original : Artwork.Classic2x;
-        }
-        else
-        {
-            _artwork3D = _artwork3D == Artwork.Classic2x ? Artwork.Original : Artwork.Classic2x;
-            if (!_preferences.LockScenery) _preferences.SceneryNew = false;
-        }
+        if (!lockP) _artworkPortraits = next;
         SaveArtworkPreferences(fromHotkey: !allowInPage);
         ApplyArtwork();
     }
@@ -568,6 +580,7 @@ public partial class Expedition : Control
         if(wasSwimming && Page=="") DamageSwimmers(elapsedSlots-(_chargedSwimArrival ? 1 : 0));
         if (Page=="") UpdateFatigue();
         if (Page=="" && !_awaitNeutral) AdvanceEncounters(delta);
+        TickAutosave(delta);
         _messageTime -= delta;
         _hintUpdate -= delta;
         AdvanceStorySequence(delta);
@@ -706,6 +719,56 @@ public partial class Expedition : Control
         }
     }
 
+    internal void ResetAutosaveTimer()
+    {
+        _autosaveElapsed = 0;
+        _autosaveRetryCooldown = 0;
+        _autosaveDue = false;
+    }
+
+    internal bool CanAutoSaveNow() =>
+        Page == "" && !CombatActive && !_radialOpen && !_awaitNeutral && !Swimming && IsPartyAlive();
+
+    internal bool TickAutosave(double delta)
+    {
+        int minutes = _preferences?.AutosaveMinutes ?? 0;
+        if (minutes <= 0)
+        {
+            ResetAutosaveTimer();
+            return false;
+        }
+        if (Page == "game-over" || !IsPartyAlive()) return false;
+        if (delta > 0)
+        {
+            if (_autosaveRetryCooldown > 0) _autosaveRetryCooldown = Math.Max(0, _autosaveRetryCooldown - delta);
+            if (!_autosaveDue)
+            {
+                _autosaveElapsed += delta;
+                if (_autosaveElapsed >= minutes * 60.0) _autosaveDue = true;
+            }
+        }
+        if (!_autosaveDue || _autosaveRetryCooldown > 0 || !CanAutoSaveNow()) return false;
+        try
+        {
+            AutoSaveNative();
+            ResetAutosaveTimer();
+            Notify("Autosaved.");
+            return true;
+        }
+        catch (InvalidOperationException)
+        {
+            // Unsafe ground / doorway: keep deferred and retry cleanly once the player moves to open ground.
+            _autosaveRetryCooldown = 2.0;
+            return false;
+        }
+        catch (Exception e)
+        {
+            _autosaveRetryCooldown = 10.0;
+            GD.PushWarning("Autosave failed: " + e.Message);
+            return false;
+        }
+    }
+
     private void Notify(string message)
     {
         _message = GameText.T(message);
@@ -745,8 +808,13 @@ public partial class Expedition : Control
         static bool HasModifierConflict(InputEvent ev) =>
             ev is InputEventKey k && ((k.CtrlPressed && k.Keycode != Key.Ctrl) || (k.AltPressed && k.Keycode != Key.Alt));
         bool noModConflict = !HasModifierConflict(input);
-        if (!typingInField && !subModalActive && noModConflict && binds.MatchesPress(BindAction.QuickLoad, input) && (CombatActive || _inPartyMenu || Page is "" or "options" or "combat-defeat" or "campaign-ending" or "campaign-complete" or "drowned"))
-        { LoadJourney(); GetViewport().SetInputAsHandled(); return; }
+        if (!typingInField && !subModalActive && noModConflict && binds.MatchesPress(BindAction.QuickLoad, input) && (CombatActive || _inPartyMenu || Page is "" or "options" or "combat-defeat" or "game-over" or "campaign-ending" or "campaign-complete" or "drowned"))
+        {
+            if (Page == "game-over") GameOverQuickLoad();
+            else LoadJourney();
+            GetViewport().SetInputAsHandled();
+            return;
+        }
         if (!typingInField && !subModalActive && noModConflict && binds.MatchesPress(BindAction.Inventory, input) && (Page is "" or "inventory" || Page == "combat" && CanCommand && !_spellList))
         {
             if (Page == "combat") { StopAutoBattle(); OpenMemberInventory(_fighter?.Id ?? SelectedMemberId); }
@@ -864,6 +932,7 @@ public partial class Expedition : Control
                 if(HandleFieldMagicBack()) break;
                 if(HandleCombatEscape()) break;
                 if (Page=="campaign-ending") FinishCampaign();
+                else if (Page=="game-over") break;
                 else if (Page is "campaign-complete" or "drowned") LoadJourney();
                 else if (Page=="encounter") _declineEncounter?.Invoke();
                 else if (Page=="combat-defeat" || CombatActive && Page is not ("options" or "console" or "inventory" or "character-sheet")) OpenOptions();
@@ -871,7 +940,7 @@ public partial class Expedition : Control
                 else if (_inPartyMenu && Page!="explore-menu") OpenExplorationMenu();
                 else if (Page != "") ClosePage(); else OpenExplorationMenu();
                 break;
-            case Key.F10 when noMods && !subModalActive && (CombatActive || Page is "" or "options" or "combat-defeat"): if (Page=="options") ClosePage(); else OpenOptions(); break;
+            case Key.F10 when noMods && !subModalActive && (CombatActive || Page is "" or "options" or "combat-defeat" or "game-over"): if (Page=="options") ClosePage(); else OpenOptions(); break;
             case Key.F11 when noMods && !subModalActive && _preferences.EffectiveDevTools && (CombatActive || Page is "" or "console"): if (Page=="console") ClosePage(); else OpenConsole(); break;
             case Key.F6 when noMods && _preferences.EffectiveDevTools && Page == "": ToggleTown(); break;
             case Key.F4 when noMods && _preferences.EffectiveDevTools && InTown && Page == "": VisitNextView(); break;

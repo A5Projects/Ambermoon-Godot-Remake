@@ -139,9 +139,12 @@ public partial class RouteCheck
         // Verify continuous candle/torch illumination without pop-in across Old Crypt, Baron's Palace & Old Cave.
         Check(g.GoTo(283),"Enter Old Crypt (candle & torch hall).");
         var cryptLab=g.World!.GetChildren().OfType<WorldLabyrinth>().Single();
+        var cryptEnv=cryptLab.GetChildren().OfType<Camera3D>().Single().Environment;
         var cryptFires=cryptLab.GetChildren().OfType<OmniLight3D>().ToArray();
         Check(cryptFires.Length>=20 && cryptFires.All(f=>f.Visible && f.DistanceFadeEnabled),
             $"All {cryptFires.Length} Old Crypt candle/torch lights stay continuously active with smooth distance fade (zero 5-light pop-in).");
+        Check(cryptEnv.SdfgiEnabled && !cryptEnv.SdfgiReadSkyLight && cryptEnv.SdfgiBounceFeedback<=0.5f && cryptEnv.BackgroundColor==Colors.Black,
+            "Fixture-lit dark dungeon (Old Crypt) runs SDFGI with SdfgiReadSkyLight=false, bounce<=0.50, and black background.");
         await Sample("old-crypt-candles",g.World.GetViewport());
 
         Check(g.GoTo(427),"Enter The Baron's Palace (chandeliers & candles).");
@@ -164,10 +167,99 @@ public partial class RouteCheck
         Check(g.GoTo(346),"Enter Dorina's Cave (sandstone cave floor/ceiling).");
         await Sample("dorina-cave-floor",g.World.GetViewport());
 
-        Check(g.GoTo(265),"Enter Rogue's Wine Cellar (verify Port's lab 1 surfaces preserved).");
-        q.ActivateLightSpell(34);
-        await Sample("wine-cellar-preserved",g.World.GetViewport());
-        q.ClearActiveBuffs();
+        Check(g.GoTo(265),"Enter Rogue's Wine Cellar (verify Port's lab 1 surfaces preserved and dark dungeon SDFGI stays dark).");
+        var wineLab=g.World!.GetChildren().OfType<WorldLabyrinth>().Single();
+        var wineEnv=wineLab.GetChildren().OfType<Camera3D>().Single().Environment;
+        if(!g.RestoredArtwork) await Tap(Key.B);
+        SetLightingHour(12);
+        bool prevGi=SceneLighting.DungeonGiEnabled;
+        try
+        {
+            SceneLighting.DungeonGiEnabled=true;
+            q.ClearActiveBuffs();
+            g.UpdateWorldLight();
+            if(Rendered) await Frames(12);
+            double unlitModern=await Sample("wine-cellar-unlit-modern",g.World.GetViewport());
+            var unlitRegions=Rendered ? MeasureWineCellarRegions("wine-cellar-unlit-modern") : default;
+            GD.Print($"  Wine Cellar unlit Modern: overall={unlitModern:F1}, farWall={unlitRegions.FarWall:F1}, farCeil={unlitRegions.FarCeil:F1}, nearWall={unlitRegions.NearWall:F1}");
+
+            q.ActivateLightSpell(34);
+            g.UpdateWorldLight();
+            if(Rendered) await Frames(45);
+            double litModern=await Sample("wine-cellar-preserved",g.World.GetViewport());
+            var litRegions=Rendered ? MeasureWineCellarRegions("wine-cellar-preserved") : default;
+            GD.Print($"  Wine Cellar lit Modern (SDFGI 45f): overall={litModern:F1}, farWall={litRegions.FarWall:F1}, farCeil={litRegions.FarCeil:F1}, nearWall={litRegions.NearWall:F1}");
+
+            await Tap(Key.B);
+            Check(!wineEnv.SdfgiEnabled,"Toggling B to Classic immediately disables SDFGI in dark dungeons.");
+            if(Rendered) await Frames(12);
+            double litClassic=await Sample("wine-cellar-classic",g.World.GetViewport());
+            var classicRegions=Rendered ? MeasureWineCellarRegions("wine-cellar-classic") : default;
+            GD.Print($"  Wine Cellar lit Classic: overall={litClassic:F1}, farWall={classicRegions.FarWall:F1}, farCeil={classicRegions.FarCeil:F1}, nearWall={classicRegions.NearWall:F1}");
+
+            await Tap(Key.B);
+            Check(wineEnv.SdfgiEnabled && !wineEnv.SdfgiReadSkyLight,"Toggling B back to Modern immediately re-enables SDFGI with SdfgiReadSkyLight=false.");
+            if(Rendered) await Frames(45);
+            double afterBModern=await Sample("wine-cellar-modern-after-b",g.World.GetViewport());
+            var afterBRegions=Rendered ? MeasureWineCellarRegions("wine-cellar-modern-after-b") : default;
+            GD.Print($"  Wine Cellar lit Modern after B (SDFGI 45f): overall={afterBModern:F1}, farWall={afterBRegions.FarWall:F1}, farCeil={afterBRegions.FarCeil:F1}, nearWall={afterBRegions.NearWall:F1}");
+
+            SceneLighting.DungeonGiEnabled=false;
+            g.UpdateWorldLight();
+            if(Rendered) await Frames(12);
+            double stdModern=await Sample("wine-cellar-modern-standard",g.World.GetViewport());
+            var stdRegions=Rendered ? MeasureWineCellarRegions("wine-cellar-modern-standard") : default;
+            GD.Print($"  Wine Cellar lit Modern (Standard GI): overall={stdModern:F1}, farWall={stdRegions.FarWall:F1}, farCeil={stdRegions.FarCeil:F1}, nearWall={stdRegions.NearWall:F1}");
+            Check(!wineEnv.SdfgiEnabled,"Standard Dungeon GI keeps SDFGI disabled.");
+
+            SceneLighting.DungeonGiEnabled=true;
+            g.UpdateWorldLight();
+            Check(wineEnv.SdfgiEnabled,"High Dungeon GI activates SDFGI when lit in Modern mode.");
+            Check(!wineEnv.SdfgiReadSkyLight,"Dark dungeon SDFGI disables SdfgiReadSkyLight so ceiling/background color cannot flood the room.");
+            Check(wineEnv.SdfgiBounceFeedback<=0.5f,$"Dark dungeon SDFGI bounce feedback ({wineEnv.SdfgiBounceFeedback:F2}) stays <= 0.50.");
+            Check(wineEnv.BackgroundColor==Colors.Black && wineEnv.BackgroundEnergyMultiplier==0f,
+                $"Dark dungeon background stays black with zero sky energy (color={wineEnv.BackgroundColor.ToHtml()}, energy={wineEnv.BackgroundEnergyMultiplier:F2}).");
+            if(Rendered)
+            {
+                Check(unlitModern<18.0 && unlitRegions.FarWall<12.0,
+                    $"Unlit Wine Cellar at midday stays genuinely dark (overall={unlitModern:F1}, farWall={unlitRegions.FarWall:F1}).");
+                Check(litRegions.FarWall<36.0 && afterBRegions.FarWall<36.0,
+                    $"Converged Modern SDFGI Wine Cellar keeps distant walls dark instead of daylight-flooded (farWall={litRegions.FarWall:F1}, afterB={afterBRegions.FarWall:F1}, classic={classicRegions.FarWall:F1}).");
+                Check(litRegions.FarWall<litRegions.NearWall*0.72 && afterBRegions.FarWall<afterBRegions.NearWall*0.72,
+                    $"Modern Wine Cellar preserves torch falloff from near walls to distant walls (near={litRegions.NearWall:F1} -> far={litRegions.FarWall:F1}).");
+                Check(afterBRegions.FarWall<classicRegions.FarWall+18.0 && stdRegions.FarWall<36.0,
+                    $"Modern SDFGI and Standard GI distant darkness stay consistent with Classic (classic={classicRegions.FarWall:F1}, sdfgi={afterBRegions.FarWall:F1}, std={stdRegions.FarWall:F1}).");
+            }
+        }
+        finally
+        {
+            SceneLighting.DungeonGiEnabled=prevGi;
+            if(!g.RestoredArtwork) await Tap(Key.B);
+            q.ClearActiveBuffs();
+            g.UpdateWorldLight();
+        }
+
+        (double FarWall,double FarCeil,double NearWall) MeasureWineCellarRegions(string file)
+        {
+            using var img=Image.LoadFromFile(Path.Combine(_out,file+".png"));
+            int w=img.GetWidth(), h=img.GetHeight();
+            double Avg(double x0,double y0,double x1,double y1)
+            {
+                double sum=0; int count=0;
+                for(int y=(int)(h*y0);y<(int)(h*y1);y+=2)
+                for(int x=(int)(w*x0);x<(int)(w*x1);x+=2)
+                {
+                    var p=img.GetPixel(x,y);
+                    sum+=(.2126*p.R+.7152*p.G+.0722*p.B)*255;
+                    count++;
+                }
+                return sum/Math.Max(1,count);
+            }
+            double farWall=(Avg(0.31,0.38,0.42,0.47)+Avg(0.58,0.38,0.69,0.47))*0.5;
+            double farCeil=Avg(0.36,0.22,0.36+0.28,0.34);
+            double nearWall=(Avg(0.04,0.34,0.22,0.74)+Avg(0.78,0.34,0.96,0.74))*0.5;
+            return (farWall,farCeil,nearWall);
+        }
 
         g.SetProcess(true);
     }

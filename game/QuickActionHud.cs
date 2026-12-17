@@ -376,14 +376,12 @@ public partial class Expedition
         bool hasCompanions = Journal.Party.Members.Count > 1;
         bool hasUse = use.Length > 0 || FacingInteraction() != null;
 
-        bool canCamp = EncounterRecords.Data.Camp.ContainsKey(MapId) && Journal.Travel.CanCamp && !(InWorld && _world!.Flying);
-
         _quickAvailable[(int)QuickSlot.Inspect]   = look.Length > 0;
         _quickAvailable[(int)QuickSlot.Use]       = hasUse;
         _quickAvailable[(int)QuickSlot.Talk]      = talk.Length > 0 || hasCompanions;
         _quickAvailable[(int)QuickSlot.Magic]     = true;
         _quickAvailable[(int)QuickSlot.Quicksave] = true;
-        _quickAvailable[(int)QuickSlot.Rest]      = canCamp;
+        _quickAvailable[(int)QuickSlot.Rest]      = true;
         _quickAvailable[(int)QuickSlot.Mounts]    = transport;
         _quickAvailable[(int)QuickSlot.Map]       = FirstPerson;
         _quickAvailable[(int)QuickSlot.Formation] = true;
@@ -471,8 +469,8 @@ public partial class Expedition
             case QuickSlot.Use:
             {
                 var (_, _, use) = ClassifyNearbyActions();
-                if (use.Length == 1) use[0].Apply();
-                else if (use.Length > 1) OpenFacingContext();
+                if (use.Length == 1 && !use[0].IsItemUse) use[0].Apply();
+                else if (use.Length > 0) OpenFacingContext();
                 else if (FacingInteraction() is {} interact) interact();
                 else Notify("Nothing to use here");
                 break;
@@ -539,24 +537,34 @@ public partial class Expedition
     }
 
     internal Vector2 RadialCenter() => Size * 0.5f;
+    internal Vector2 RadialWarpTarget() => GetGlobalTransformWithCanvas() * RadialCenter();
+    internal int RadialSelected => _radialSelected;
+
+    private ulong _radialOpenedFrame;
+
+    private void WarpPointerToRadialCenter()
+    {
+        if (_keyboardReplay) return;
+        // Viewport.WarpMouse takes viewport coordinates; Godot applies the stretch transform internally.
+        GetViewport().WarpMouse(RadialWarpTarget());
+    }
 
     internal void OpenRadialMenu()
     {
         if (_radialOpen || Page != "" || CombatActive) return;
         _radialOpen = true;
         _radialSelected = -1;
+        _radialOpenedFrame = Engine.GetProcessFrames();
         _followingPointer = false;
         RefreshQuickAvailability();
         UpdateQuickMenuVisibility();
         UpdatePointer();
         _radialOverlay.Visible = true;
-        if (!_keyboardReplay)
+        WarpPointerToRadialCenter();
+        Callable.From(() =>
         {
-            var center = RadialCenter();
-            // Convert UI coordinates to window pixel coordinates when warping mouse
-            var xform = GetViewport().GetFinalTransform();
-            GetViewport().WarpMouse(xform * center);
-        }
+            if (_radialOpen) WarpPointerToRadialCenter();
+        }).CallDeferred();
         _radialOverlay.QueueRedraw();
     }
 
@@ -618,6 +626,7 @@ public partial class Expedition
             }
             if (input is InputEventMouseMotion motion)
             {
+                if (Engine.GetProcessFrames() == _radialOpenedFrame) return true;
                 UpdateRadialSelection(motion.Position);
                 return true;
             }

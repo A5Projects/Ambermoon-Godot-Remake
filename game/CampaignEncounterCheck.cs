@@ -100,7 +100,12 @@ public partial class RouteCheck
                 Check(g.GoTo(id,new(actor.X-1,actor.Y-2)),"Stand in sight of the cellar patrol");
                 await Frames(2);
                 await Tap(Key.R);
-                Check(g.Page=="" && g.MonsterWatching,"A visible hostile prevents the party from making camp");
+                await Frames(2);
+                var sleepTile=g.FindChildren("CampSleep","",true,false).OfType<Button>().Single(b=>b.IsVisibleInTree());
+                Check(g.Page=="camp" && g.MonsterWatching && sleepTile.Disabled,
+                    "A visible hostile still opens the camp menu for magic/scrolls while disabling Sleep");
+                await Tap(Key.Escape);
+                await Frames(2);
             }
             Check(g.GoTo(id,new(actor.X-1,actor.Y-1)),"Reach an original enemy on map "+id);
             await Until(()=>g.Page=="encounter","The monster contacts the party on "+id);

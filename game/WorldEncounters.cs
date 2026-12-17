@@ -63,14 +63,14 @@ public partial class Expedition
     EncounterScenery? _localEnemies;
     Node3D? _localLoot;
     int _encounterMap;
-    Action? _retryEncounter,_leaveLoot,_declineEncounter;
+    Action? _leaveLoot,_declineEncounter;
     internal bool MonsterWatching=>_patrols.SeesPlayer;
-    internal void ShowCombatDefeat()=>ShowPage("combat-defeat","The party has fallen",
-        "Regroup and try the battle again, or load a saved journey.",null,"Retry",()=>_retryEncounter?.Invoke(),"Load journey",LoadJourney);
+    internal void ShowCombatDefeat()=>ShowGameOver(
+        _gameOverCause.Length > 0 ? _gameOverCause : "Your party has fallen in battle.");
     internal void ResetEncounterOnLoad()
     {
         if(_beforeEndingSong!=0) { _sound.PlaySong(_beforeEndingSong);_beforeEndingSong=0; }
-        _retryEncounter=null; _leaveLoot=null; _declineEncounter=null;
+        _leaveLoot=null; _declineEncounter=null;
         _patrols.Reset();
         VisitEncounters();
         _patrols.AllowRetreat();
@@ -91,11 +91,13 @@ public partial class Expedition
             LocalEncounterWorld.AddChild(_localEnemies);
         }
         _localEnemies?.ShowActors(map,_patrols,SceneryArtwork,Journal.Party.Elapsed);
+        Journal.Spoils.PruneExpired(Journal.Party.Elapsed);
         RefreshEncounterLoot();
     }
     Node3D LocalEncounterWorld=>InTown ? Town!:Cellar;
     void AdvanceEncounters(double delta)
     {
+        if (Journal.Spoils.PruneExpired(Journal.Party.Elapsed)) RefreshEncounterLoot();
         var map=Journal.Events.Apply(WorldAtlas.Map(MapId));
         _patrols.Visit(map);
         if(!map.Characters.Any(a=>a.Type=="Monster")) return;
@@ -208,11 +210,8 @@ public partial class Expedition
         StartEncounter(map,cell,~eventIndex,group,null,false,resume);
     void StartEncounter(int map,Vector2I cell,int source,int group,WorldActor? actor,bool surprised,Action<bool>? resume)
     {
-        var startingPack=Journal.Inventory.Capture();
-        var startingVitals=Journal.Vitals.Capture();
         void Start()
         {
-            _retryEncounter=null;
             int? seed=OS.GetCmdlineUserArgs().Any(a=>a.StartsWith("--check=")) ? 31:null;
             var battle=new CombatBattle(Journal,group,CurrentDifficulty,seed){GodMode=BattleGodMode};
             if(surprised) battle.ResolveRound();
@@ -220,17 +219,15 @@ public partial class Expedition
             {
                 if(result==CombatOutcome.Defeat)
                 {
-                    Journal.Inventory.Restore(startingPack);
-                    Journal.Vitals.Restore(startingVitals);
+                    Journal.Vitals.Record(battle);
                     RefreshParty();
-                    _retryEncounter=Start;
-                    ShowCombatDefeat();
+                    ShowGameOver("Your party has fallen in battle.");
                     return;
                 }
                 _patrols.AllowRetreat();
                 if(result!=CombatOutcome.Victory) {resume?.Invoke(false);return;}
                 var position=(Vector2I)CurrentFeet.Floor();
-                var pile=Journal.Spoils.Drop(map,source,position,battle.Loot,battle.Gold,battle.Food);
+                var pile=Journal.Spoils.Drop(map,source,position,battle.Loot,battle.Gold,battle.Food,Journal.Party.Elapsed);
                 if(actor!=null) Journal.Events.SetCharacterBit((map-1)*32+actor.Slot-1,true);
                 RefreshEncounterLoot();
                 _leaveLoot=resume==null ? null:()=>resume(true);
@@ -252,7 +249,7 @@ public partial class Expedition
         BeginOverlay("battle-loot");
         ShowLoot(0,true,pile.Stock,stock=>
         {
-            Journal.Spoils.Update(pile,stock);
+            Journal.Spoils.Update(pile,stock,Journal.Party.Elapsed);
             RefreshEncounterLoot();
         });
     }

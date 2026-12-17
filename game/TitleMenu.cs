@@ -3,11 +3,13 @@ using System.IO;
 using Godot;
 using static Interface;
 
-internal sealed partial class TitleMenu(ExplorerPreferences preferences,Func<TitleMenu,NativeSlot?,bool> start) : Control
+internal sealed partial class TitleMenu(ExplorerPreferences preferences,Func<TitleMenu,NativeSlot?,HeroAppearance?,bool> start) : Control
 {
     const string Panorama = "res://art/title/lyramion.png";
     const int MenuSong = 35;
     internal const float MusicLevelDb = -12;
+    internal const string ProjectRepoLabel = "github.com/A5Projects/Ambermoon-Godot-Remake";
+    internal const string ProjectRepoUrl = "https://github.com/A5Projects/Ambermoon-Godot-Remake";
 
     readonly ExpeditionAudio _sound = new() { Name="TitleAudio",MusicTrimDb=MusicLevelDb };
     Control _page = null!;
@@ -79,51 +81,183 @@ internal sealed partial class TitleMenu(ExplorerPreferences preferences,Func<Tit
 
     void Home()
     {
-        var page=Page("TitleHome");
+        var page=Page("TitleHome",fullScreen:true);
         NativeSlot? last=null;
         string problem="";
         try { last=PortableSaves.Latest(); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidDataException or InvalidOperationException or OverflowException)
         { problem=GameText.T("Could not load this journey"); }
 
-        int height=last==null ? 425 : 472;
-        var panel=Put(page,new Panel(),236,(600-height)/2,488,height);
-        var edge=Box(new Color(.035f,.055f,.1f,.77f),new Color(.83f,.73f,.52f,.55f));
-        edge.SetCornerRadiusAll(4);
-        panel.AddThemeStyleboxOverride("panel",edge);
-        var title=Text(panel,"Ambermoon",20,24,448,92,68,new Color("#f9e3b2"),true);
-        title.HorizontalAlignment=HorizontalAlignment.Center;
-        title.AddThemeColorOverride("font_shadow_color",new Color(.02f,.028f,.055f,.92f));
-        title.AddThemeConstantOverride("shadow_offset_y",3);
-        Rule(panel,180,118,128,1,"#bca177");
+        var serifFont=new SystemFont { FontNames=new[] { "Georgia","DejaVu Serif","serif" } };
+        var stack=new Control { Name="TitleMenuStack",MouseFilter=MouseFilterEnum.Ignore };
+        page.AddChild(stack);
+        stack.SetAnchorsAndOffsetsPreset(LayoutPreset.Center);
+        const int stackW=780, stackH=540;
+        stack.OffsetLeft=-stackW/2; stack.OffsetRight=stackW/2;
+        stack.OffsetTop=-stackH/2; stack.OffsetBottom=stackH/2;
+
+        var title=Put(stack,new Label
+        {
+            Text="Ambermoon",
+            HorizontalAlignment=HorizontalAlignment.Center,
+            VerticalAlignment=VerticalAlignment.Center,
+            MouseFilter=MouseFilterEnum.Ignore
+        },0,18,stackW,94);
+        title.AddThemeFontOverride("font",serifFont);
+        title.AddThemeFontSizeOverride("font_size",72);
+        title.AddThemeColorOverride("font_color",new Color("#fae5b4"));
+        title.AddThemeColorOverride("font_outline_color",new Color(.02f,.03f,.06f,.88f));
+        title.AddThemeConstantOverride("outline_size",4);
+        title.AddThemeColorOverride("font_shadow_color",new Color(.01f,.02f,.05f,.94f));
+        title.AddThemeConstantOverride("shadow_offset_x",2);
+        title.AddThemeConstantOverride("shadow_offset_y",4);
+        title.AddThemeConstantOverride("shadow_outline_size",6);
+
+        int entryCount=last!=null ? 6 : 5;
+        const int menuFontSize=36, rowStep=56, btnH=50;
+        int startY=last!=null ? 142 : 168;
+        var normalInk=new Color("#f8f4ea");
+        var activeInk=StoneUi.Amber;
+        var normalOutline=new Color(.02f,.03f,.06f,.86f);
+        var activeOutline=new Color(.06f,.04f,.01f,.94f);
+        var transparent=new Color(0,0,0,0);
 
         int row=0;
         Button? first=null;
         void Entry(string name,string caption,Action action)
         {
-            var button=Button(panel,caption,46,136+row++*47,396,43,action);
-            button.Name=name;
-            button.FocusMode=FocusModeEnum.All;
-            button.AddThemeFontOverride("font",title.GetThemeFont("font"));
-            button.AddThemeFontSizeOverride("font_size",25);
-            button.AddThemeStyleboxOverride("normal",new StyleBoxEmpty());
-            button.AddThemeStyleboxOverride("focus",Box(new Color(0,0,0,0),new Color(.83f,.73f,.52f,.55f)));
-            button.AddThemeStyleboxOverride("hover",Box(new Color(.52f,.44f,.24f,.28f),new Color(.84f,.72f,.42f,.7f)));
-            button.AddThemeStyleboxOverride("pressed",Box(new Color(.52f,.44f,.24f,.46f),Gold));
-            button.AddThemeColorOverride("font_focus_color",Gold);
-            button.AddThemeColorOverride("font_hover_color",Gold);
-            button.AddThemeColorOverride("font_pressed_color",Gold);
-            button.Text=button.Text.ToUpper(GameText.Culture);
+            string upper=GameText.T(caption).ToUpper(GameText.Culture);
+            float textW=serifFont.GetStringSize(upper,HorizontalAlignment.Center,-1,menuFontSize).X;
+            int bw=Math.Clamp(Mathf.CeilToInt(textW)+56,220,stackW-20);
+            int bx=(stackW-bw)/2;
+            int by=startY+row++*rowStep;
+
+            var button=Put(stack,new Button
+            {
+                Name=name,
+                Text=upper,
+                ClipText=true,
+                FocusMode=FocusModeEnum.All,
+                MouseDefaultCursorShape=CursorShape.PointingHand
+            },bx,by,bw,btnH);
+            button.AddThemeStyleboxOverride("normal",StoneUi.EmptyStyle);
+            button.AddThemeStyleboxOverride("hover",StoneUi.EmptyStyle);
+            button.AddThemeStyleboxOverride("pressed",StoneUi.EmptyStyle);
+            button.AddThemeStyleboxOverride("focus",StoneUi.EmptyStyle);
+            button.AddThemeStyleboxOverride("disabled",StoneUi.EmptyStyle);
+            button.AddThemeColorOverride("font_color",transparent);
+            button.AddThemeColorOverride("font_hover_color",transparent);
+            button.AddThemeColorOverride("font_pressed_color",transparent);
+            button.AddThemeColorOverride("font_focus_color",transparent);
+            button.AddThemeColorOverride("font_disabled_color",transparent);
+            button.Pressed+=action;
+
+            var label=new Label
+            {
+                Name="Caption",
+                Text=upper,
+                HorizontalAlignment=HorizontalAlignment.Center,
+                VerticalAlignment=VerticalAlignment.Center,
+                MouseFilter=MouseFilterEnum.Ignore
+            };
+            button.AddChild(label);
+            label.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+            label.AddThemeFontOverride("font",serifFont);
+            label.AddThemeFontSizeOverride("font_size",menuFontSize);
+            label.AddThemeConstantOverride("outline_size",3);
+            label.AddThemeColorOverride("font_shadow_color",new Color(.01f,.02f,.05f,.94f));
+            label.AddThemeConstantOverride("shadow_offset_x",2);
+            label.AddThemeConstantOverride("shadow_offset_y",3);
+            label.AddThemeConstantOverride("shadow_outline_size",5);
+
+            bool hovered=false, focused=false, pressed=false;
+            void SyncTint()
+            {
+                bool active=hovered || focused || pressed;
+                label.AddThemeColorOverride("font_color",active ? activeInk : normalInk);
+                label.AddThemeColorOverride("font_outline_color",active ? activeOutline : normalOutline);
+                label.AddThemeConstantOverride("shadow_offset_y",active ? 4 : 3);
+            }
+            button.MouseEntered+=()=>{ hovered=true; SyncTint(); };
+            button.MouseExited+=()=>{ hovered=false; SyncTint(); };
+            button.FocusEntered+=()=>{ focused=true; SyncTint(); };
+            button.FocusExited+=()=>{ focused=false; SyncTint(); };
+            button.ButtonDown+=()=>{ pressed=true; SyncTint(); };
+            button.ButtonUp+=()=>{ pressed=false; SyncTint(); };
+            SyncTint();
             first??=button;
         }
         if (last!=null) Entry("TitleContinue","Continue journey",()=>Launch(last));
-        Entry("TitleNewQuest","Start new quest",()=>Launch(null));
+        Entry("TitleNewQuest","Start new quest",OpenCharacterCreation);
         Entry("TitleLoad","Load journey",()=>OpenLoad(last==null));
         Entry("TitleIntro","View intro",OpenIntro);
         Entry("TitleOptions","Settings",OpenSettings);
         Entry("TitleQuit","Quit",()=>GetTree().Quit());
-        _status=Text(panel,problem,21,height-39,446,26,15,Gold);
-        _status.HorizontalAlignment=HorizontalAlignment.Center;
+
+        int statusY=Math.Min(stackH-32,startY+entryCount*rowStep+12);
+        _status=Put(stack,new Label
+        {
+            Text=problem,
+            HorizontalAlignment=HorizontalAlignment.Center,
+            VerticalAlignment=VerticalAlignment.Center,
+            MouseFilter=MouseFilterEnum.Ignore
+        },20,statusY,stackW-40,28);
+        _status.AddThemeFontSizeOverride("font_size",15);
+        _status.AddThemeColorOverride("font_color",StoneUi.Amber);
+        _status.AddThemeColorOverride("font_outline_color",normalOutline);
+        _status.AddThemeConstantOverride("outline_size",2);
+        _status.AddThemeColorOverride("font_shadow_color",new Color(.01f,.02f,.05f,.92f));
+        _status.AddThemeConstantOverride("shadow_offset_x",1);
+        _status.AddThemeConstantOverride("shadow_offset_y",2);
+        _status.AddThemeConstantOverride("shadow_outline_size",3);
+
+        // Small unobtrusive bottom-right GitHub link floating cleanly over the panorama
+        const int repoFontSize=12;
+        var repoBtn=new Button
+        {
+            Name="TitleGithubLink",
+            Text=ProjectRepoLabel,
+            ClipText=true,
+            FocusMode=FocusModeEnum.None,
+            MouseDefaultCursorShape=CursorShape.PointingHand,
+            TooltipText=ProjectRepoUrl
+        };
+        page.AddChild(repoBtn);
+        repoBtn.AddThemeFontSizeOverride("font_size",repoFontSize);
+        repoBtn.AddThemeStyleboxOverride("normal",StoneUi.EmptyStyle);
+        repoBtn.AddThemeStyleboxOverride("hover",StoneUi.EmptyStyle);
+        repoBtn.AddThemeStyleboxOverride("pressed",StoneUi.EmptyStyle);
+        repoBtn.AddThemeStyleboxOverride("focus",StoneUi.EmptyStyle);
+        repoBtn.AddThemeColorOverride("font_color",transparent);
+        repoBtn.AddThemeColorOverride("font_hover_color",transparent);
+        repoBtn.AddThemeColorOverride("font_pressed_color",transparent);
+        repoBtn.Pressed+=()=>OS.ShellOpen(ProjectRepoUrl);
+
+        var repoLbl=new Label
+        {
+            Text=ProjectRepoLabel,
+            HorizontalAlignment=HorizontalAlignment.Right,
+            VerticalAlignment=VerticalAlignment.Center,
+            MouseFilter=MouseFilterEnum.Ignore
+        };
+        repoBtn.AddChild(repoLbl);
+        repoLbl.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        repoLbl.AddThemeFontSizeOverride("font_size",repoFontSize);
+        int linkW=Math.Max(310,Mathf.CeilToInt(repoLbl.GetThemeFont("font").GetStringSize(ProjectRepoLabel,HorizontalAlignment.Left,-1,repoFontSize).X)+24);
+        repoBtn.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomRight);
+        repoBtn.OffsetLeft=-linkW-14; repoBtn.OffsetRight=-14;
+        repoBtn.OffsetTop=-30; repoBtn.OffsetBottom=-6;
+        var repoNormalInk=new Color(.96f,.94f,.88f,.92f);
+        repoLbl.AddThemeColorOverride("font_color",repoNormalInk);
+        repoLbl.AddThemeColorOverride("font_outline_color",new Color(.02f,.03f,.06f,.88f));
+        repoLbl.AddThemeConstantOverride("outline_size",2);
+        repoLbl.AddThemeColorOverride("font_shadow_color",new Color(.01f,.02f,.05f,.94f));
+        repoLbl.AddThemeConstantOverride("shadow_offset_x",1);
+        repoLbl.AddThemeConstantOverride("shadow_offset_y",2);
+        repoLbl.AddThemeConstantOverride("shadow_outline_size",3);
+        repoBtn.MouseEntered+=()=>repoLbl.AddThemeColorOverride("font_color",StoneUi.Amber);
+        repoBtn.MouseExited+=()=>repoLbl.AddThemeColorOverride("font_color",repoNormalInk);
+
         first?.CallDeferred(Control.MethodName.GrabFocus);
     }
 
@@ -197,17 +331,32 @@ internal sealed partial class TitleMenu(ExplorerPreferences preferences,Func<Tit
         }
     }
 
-    void Launch(NativeSlot? slot)
+    bool Launch(NativeSlot? slot,HeroAppearance? hero=null,Action<string>? reportError=null)
     {
+        void Report(string msg)
+        {
+            string text=GameText.T(msg);
+            if (reportError!=null) reportError(text);
+            else if (GodotObject.IsInstanceValid(_status)) _status.Text=text;
+        }
         try
         {
-            if (!start(this,slot)) _status.Text=GameText.T("This saved position or party could not be loaded.");
+            if (start(this,slot,hero)) return true;
+            Report("This saved position or party could not be loaded.");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidDataException or InvalidOperationException or OverflowException)
         {
-            _status.Text=GameText.T("Could not load this journey");
+            Report("Could not load this journey");
             GD.PushWarning(e.Message);
         }
+        return false;
+    }
+
+    void OpenCharacterCreation()
+    {
+        var page=Page("TitleCharacterPage");
+        CharacterCreationPanel.Open(page,preferences,Home,(hero,reportError)=>Launch(null,hero,reportError),
+            setSubEscape:fn=>_subEscape=fn);
     }
 
     void OpenLoad(bool includeOtherLanguage)
@@ -215,7 +364,7 @@ internal sealed partial class TitleMenu(ExplorerPreferences preferences,Func<Tit
         string folder=PortableSaves.Folder;
         if (includeOtherLanguage && Directory.GetParent(folder) is {Exists:true} root) folder=root.FullName;
         var page=Page("TitleLoadPage");
-        NativeSaveBrowser.Open(page,folder,true,Home,(slot,_)=>start(this,slot),
+        NativeSaveBrowser.Open(page,folder,true,Home,(slot,_)=>start(this,slot,null),
             setSubEscape:fn=>_subEscape=fn,modalHost:page);
     }
 

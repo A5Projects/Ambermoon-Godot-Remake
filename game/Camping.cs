@@ -27,19 +27,22 @@ public partial class Expedition
 
     internal void OpenCamp(bool inn = false, int healing = 50) => OpenCampInternal(inn, healing, keepState: false);
 
+    private string? CampRestBlockReason()
+    {
+        if (_campInn) return null;
+        if (MonsterWatching) return "Monsters are nearby — resting is not possible here.";
+        if (InWorld && _world!.Flying) return "You cannot rest while flying.";
+        if (!Journal.Travel.CanCamp)
+            return Journal.Travel.Mode is TravelMode.Swim or TravelMode.Raft or TravelMode.Ship
+                ? "You cannot rest while travelling on water."
+                : "You cannot rest while mounted.";
+        if (!EncounterRecords.Data.Camp.ContainsKey(MapId))
+            return "Resting is not possible here.";
+        return null;
+    }
+
     private void OpenCampInternal(bool inn, int healing, bool keepState)
     {
-        var data = EncounterRecords.Data;
-        if (!inn && (!data.Camp.ContainsKey(MapId) || !Journal.Travel.CanCamp || InWorld && _world!.Flying))
-        {
-            Notify("The party cannot camp here.");
-            return;
-        }
-        if (!inn && MonsterWatching)
-        {
-            Notify("It is too dangerous to rest here.");
-            return;
-        }
         if (!keepState)
         {
             _campInn = inn;
@@ -70,6 +73,13 @@ public partial class Expedition
 
     private void SleepInCamp()
     {
+        if (CampRestBlockReason() is { } blockedReason)
+        {
+            _campStatus = GameText.T(blockedReason);
+            _campReadingScroll = false;
+            DrawCamp();
+            return;
+        }
         var data = EncounterRecords.Data;
         var party = Journal.Party;
         const int secondsPerHour = 8 * 12;
@@ -112,6 +122,7 @@ public partial class Expedition
                     Math.Max(0, after.Hp - before.Hp), Math.Max(0, after.Sp - before.Sp), wasExhausted));
             }
         }
+        if (Journal.Spoils.PruneExpired(Journal.Party.Elapsed)) RefreshEncounterLoot();
         RefreshParty();
         DrawCampResult(recoveries, dawn);
     }
@@ -137,7 +148,8 @@ public partial class Expedition
             showFundsInTopBar: true,
             onResize: DrawCamp);
 
-        _primary = _campReadingScroll ? null : _campTooEarly ? ClosePage : SleepInCamp;
+        string? restBlocked = CampRestBlockReason();
+        _primary = _campReadingScroll ? null : (_campTooEarly || restBlocked != null) ? ClosePage : SleepInCamp;
         if (_campReadingScroll)
             _subEscape = () => { _campReadingScroll = false; _campStatus = ""; DrawCamp(); return true; };
 
@@ -168,11 +180,16 @@ public partial class Expedition
         if (_campStatus.Length > 0)
         {
             mainText = _campStatus;
-            mainColor = _campTooEarly ? StoneUi.Warn : StoneUi.Amber;
+            mainColor = _campTooEarly || restBlocked != null ? StoneUi.Warn : StoneUi.Amber;
         }
         else if (_campReadingScroll)
         {
             mainText = GameText.T("Which spell scroll should be read? Click a highlighted scroll below, or select another companion on the left to check their pack.");
+        }
+        else if (restBlocked != null)
+        {
+            mainText = $"{GameText.T(restBlocked)}\n{GameText.T("You can still cast camp magic or read spell scrolls here.")}";
+            mainColor = StoneUi.Warn;
         }
         else
         {
@@ -193,6 +210,12 @@ public partial class Expedition
         {
             StoneUi.Body(infoPanel, GameText.F($"Inn healing: {_campHealing}%   ·   No rations required"),
                 18, metaY + 12, infoW - 36, 28, 13, StoneUi.Good, wrap: false, translate: false);
+        }
+        else if (restBlocked != null)
+        {
+            StoneUi.CounterChip(infoPanel, "rations", partyFood, 18, metaY + 8, 104, 30, StoneUi.Sage, "Party rations");
+            StoneUi.Body(infoPanel, GameText.T("Resting unavailable here   ·   Magic & scrolls available"),
+                132, metaY + 14, infoW - 150, 28, 13, StoneUi.Warn, wrap: true, translate: false);
         }
         else
         {
@@ -370,8 +393,11 @@ public partial class Expedition
             DrawCamp();
         }, Name: "CampReadScroll", Active: _campReadingScroll,
             DisplayHoverOverride: anyScroll ? GameText.T("Read spell scroll") : GameText.T("Read spell scroll (none in pack)"));
-        // (2,0) Sleep
-        tiles[6] = new StoneTileSpec(StoneUi.QuickIcon("rest"), "Sleep", SleepInCamp, Name: "CampSleep", Shortcut: _campReadingScroll ? null : "↵");
+        // (2,0) Sleep (disabled with inline reason when resting is unavailable, while keeping Camp Magic & Scroll Learning open!)
+        tiles[6] = new StoneTileSpec(StoneUi.QuickIcon("rest"), "Sleep", SleepInCamp, Name: "CampSleep",
+            Shortcut: _campReadingScroll || restBlocked != null ? null : "↵",
+            Disabled: restBlocked != null,
+            DisplayHoverOverride: restBlocked != null ? GameText.T(restBlocked) : null);
 
         StoneUi.Grid3x3(gridPanel, 12, innerGridY, rightW - 24, innerGridH, tiles, hover);
     }
@@ -439,7 +465,8 @@ public partial class Expedition
             hbox.AddThemeConstantOverride("separation", 10);
             row.AddChild(hbox);
 
-            var pTex = StoneUi.Tex(MemberPortrait(rec.MemberId, RestoredArtwork));
+            string pPath = MemberPortrait(rec.MemberId, PortraitsRedrawn);
+            var pTex = StoneUi.Tex(pPath);
             if (pTex != null)
             {
                 hbox.AddChild(new TextureRect
@@ -448,7 +475,7 @@ public partial class Expedition
                     CustomMinimumSize = new Vector2(28, 30),
                     ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
                     StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
-                    TextureFilter = TextureFilterEnum.Nearest
+                    TextureFilter = Interface.PortraitFilter(pTex, pPath)
                 });
             }
 

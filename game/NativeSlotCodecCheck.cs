@@ -130,9 +130,36 @@ public partial class RouteCheck
             _game.Journal.FormatText("~SELF~ SPEAKS.")=="Egil speaks." &&
             new CombatBattle(_game.Journal,30,CombatDifficulty.Original,3).Units.Single(u=>!u.Enemy && u.Id==1).Name=="Iléna",
             "The original character's accented name and gender appear in dialogue and combat, with the selected speaker.");
-        var image=_game.Journal.MemberPortrait(1,true);
-        Check(image.EndsWith("portrait_038.png") && _game.Journal.MemberPortrait(1,false)==image &&
-            Godot.ResourceLoader.Exists(image),"Both art modes use the imported female portrait.");
+        var redrawnImage=_game.Journal.MemberPortrait(1,true);
+        var classicImage=_game.Journal.MemberPortrait(1,false);
+        bool hasHd38=Godot.ResourceLoader.Exists("res://art/party/redrawn/portrait_038.png");
+        Check(redrawnImage.EndsWith("portrait_038.png") && classicImage.EndsWith("portrait_038.png") &&
+            !classicImage.Contains("/redrawn/",StringComparison.OrdinalIgnoreCase) &&
+            (hasHd38 ? redrawnImage=="res://art/party/redrawn/portrait_038.png" : redrawnImage==classicImage) &&
+            Godot.ResourceLoader.Exists(redrawnImage) && Godot.ResourceLoader.Exists(classicImage),
+            "Both art modes resolve the imported female portrait cleanly (HD when present, classic otherwise).");
+        Check(HeroCreation.MalePortraits.Length==9 && HeroCreation.FemalePortraits.Length==9 &&
+            HeroCreation.DefaultPortraitForGender("Male")==2 && HeroCreation.DefaultPortraitForGender("Female")==31 &&
+            HeroCreation.PortraitsForGender("Male").SequenceEqual(HeroCreation.MalePortraits) &&
+            HeroCreation.PortraitsForGender("Female").SequenceEqual(HeroCreation.FemalePortraits) &&
+            HeroCreation.MalePortraits.Concat(HeroCreation.FemalePortraits).All(p=>
+                Godot.ResourceLoader.Exists(Companion.PortraitPath(p,false)) &&
+                Godot.ResourceLoader.Exists(Companion.PortraitPath(p,true))),
+            "All 18 selectable hero portraits (9 male, 9 female) resolve valid classic and redrawn paths.");
+        Check(HeroCreation.ValidateHeroName("  Thalion  ",out var okName,out var okErr) && okName=="Thalion" && okErr=="" &&
+            HeroCreation.ValidateHeroName("Wäiß-Bär",out var umlautName,out _) && umlautName=="Wäiß-Bär" &&
+            HeroCreation.ValidateHeroName("Abcdefghijklmno",out var maxName,out _) && maxName.Length==HeroCreation.MaxHeroNameLength &&
+            !HeroCreation.ValidateHeroName("   ",out _,out var emptyErr) && emptyErr=="Enter a hero name." &&
+            !HeroCreation.ValidateHeroName("Hero~Bad",out _,out var badCharErr) && badCharErr=="Use letters, numbers, or standard punctuation." &&
+            !HeroCreation.ValidateHeroName("Hero😀",out _,out var emojiErr) && emojiErr=="Use letters, numbers, or standard punctuation." &&
+            !HeroCreation.ValidateHeroName("Abcdefghijklmnop",out _,out var longErr) && longErr=="Name may be at most 15 characters.",
+            "Hero name validation enforces trimming, Party_char.amb-safe characters (including German umlauts and ß), and the 15-character limit.");
+        string umlautSlot=Path.Combine(path,"umlaut-hero");
+        var umlautHero=new HeroAppearance("Wäiß-Bär","Male",25);
+        NativeSave.Export(first with { HeroAppearance=umlautHero },umlautSlot);
+        var umlautBack=NativeSave.Import(umlautSlot);
+        Check(umlautBack.HeroAppearance==umlautHero,
+            "Custom hero appearance with German umlauts and ß (Male, portrait 25) round-trips identically through Party_char.amb.");
         await Tap(Godot.Key.Escape);
         await PressControl("TabCharacter");
         var texts=_game.FindChildren("*","Label",true,false).OfType<Godot.Label>().Where(l=>l.IsVisibleInTree()).Select(l=>l.Text).ToArray();

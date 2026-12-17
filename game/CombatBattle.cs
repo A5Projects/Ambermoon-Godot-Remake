@@ -204,7 +204,35 @@ internal sealed partial class CombatBattle
     internal bool GodMode { get; set; }
     internal CombatOutcome Outcome { get; private set; }
     IEnumerable<Combatant> FallenEnemies=>_units.Where(u=>Outcome==CombatOutcome.Victory && u.Enemy && u.Hp==0 && !u.Fled && !u.Dissolved);
-    internal IReadOnlyList<InventorySlot> Loot=>FallenEnemies.SelectMany(u=>u.Stock).Where(s=>!s.Empty).ToArray();
+    internal IReadOnlyList<InventorySlot> Loot=>MergeLoot(FallenEnemies.SelectMany(u=>u.Stock));
+    internal static InventorySlot[] MergeLoot(IEnumerable<InventorySlot> raw)
+    {
+        var merged=new List<InventorySlot>();
+        foreach(var slot in raw)
+        {
+            if (slot.Empty || slot.Amount<=0) continue;
+            if (!Items.Exists(slot.Id) || !Items.Get(slot.Id).Stackable)
+            {
+                merged.Add(slot);
+                continue;
+            }
+            int remaining=slot.Amount;
+            for(int i=0;i<merged.Count && remaining>0;i++)
+            {
+                if (!merged[i].Matches(slot) || merged[i].Amount>=99) continue;
+                int add=Math.Min(remaining,99-merged[i].Amount);
+                merged[i]=merged[i] with { Amount=merged[i].Amount+add };
+                remaining-=add;
+            }
+            while(remaining>0)
+            {
+                int chunk=Math.Min(remaining,99);
+                merged.Add(slot with { Amount=chunk });
+                remaining-=chunk;
+            }
+        }
+        return merged.ToArray();
+    }
     internal int Experience=>Outcome==CombatOutcome.Victory ? _units.Where(u=>u.Enemy).Sum(u=>u.Source.Experience) : 0;
     internal int Gold=>FallenEnemies.Sum(u=>u.Source.Gold);
     internal int Food=>FallenEnemies.Sum(u=>u.Source.Food);

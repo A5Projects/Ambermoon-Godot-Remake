@@ -35,7 +35,11 @@ public partial class Expedition
 
     private Vector2 LookMotion(InputEventMouseMotion motion) =>
         motion.ScreenRelative * new Vector2(1, _preferences.Invert ? 1 : -1) * (.003f * _preferences.Look);
-    private void UpdateAudio(int map, Vector2 feet) => _sound.Update(map,feet,Page,InWorld && World!.Flying);
+    private void UpdateAudio(int map, Vector2 feet)
+    {
+        if (Page == "game-over" || _returnToGameOver || _returnToDefeat) return;
+        _sound.Update(map, feet, Page, InWorld && World!.Flying);
+    }
     internal void PlayCoinSound() => _sound.PlayEffect("coin");
     internal void PlayEquipSound() => _sound.PlayEffect("equip");
 
@@ -52,7 +56,7 @@ public partial class Expedition
             }
             if (!LoadNativeJourney(slot.Directory)) { Report("This journey could not be loaded"); return; }
             RememberLocalSlot(slot);
-            Notify(GameText.F($"Loaded slot {slot.Number:00}   ·   ")+Journal.Goal);
+            Notify(NativeSaveSlots.LoadedToast(slot, Journal.Goal));
         }
         catch (Exception e) { Report("Could not load this journey"); GD.PushWarning(e.Message); }
 
@@ -70,8 +74,15 @@ public partial class Expedition
         CancelStorySequence();
         _lastMovementEvent=null;
         AbandonCombat();
+        BattleGodMode=false;
+        NoTired=false;
+        NoEncounters=false;
         ResetEncounterOnLoad();
         _returnToDefeat=false;
+        _returnToGameOver=false;
+        _gameOverCause="";
+        ResetAutosaveTimer();
+        _sound.ResetMapMusic();
         _afterStoryWindowClosed=null;
         _pendingReply=null;
         if (Page!="") ClosePage();
@@ -90,10 +101,15 @@ public partial class Expedition
         KeybindCapture.Cancel();
         _sound.StopMusic();
         FirstPersonWalk.SprintToggled = false;
+        BattleGodMode = false;
         NoTired = false;
         NoEncounters = false;
         _freeMouseHold = false;
         _freeMouseToggled = false;
+        _returnToDefeat = false;
+        _returnToGameOver = false;
+        _gameOverCause = "";
+        ResetAutosaveTimer();
         if (_quitConfirmModal != null && GodotObject.IsInstanceValid(_quitConfirmModal))
         {
             _quitConfirmModal.QueueFree();
@@ -181,7 +197,7 @@ public partial class Expedition
 
     private void OpenOptions(int initialTab)
     {
-        _returnToDefeat = Page == "combat-defeat";
+        _returnToDefeat = Page is "combat-defeat" or "game-over";
         bool combatMode = CombatActive || _returnToDefeat;
         if (combatMode) StopAutoBattle();
 

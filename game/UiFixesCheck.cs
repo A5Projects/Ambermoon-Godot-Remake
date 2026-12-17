@@ -247,25 +247,43 @@ public partial class RouteCheck
         Check(g.Page == "explore-menu", "Escape opens Dusk Stone Party menu.");
         Check(!g.FindChildren("MenuTalk", "", true, false).OfType<Control>().Any(c => c.IsVisibleInTree()),
             "Old 9-block action grid is removed from the Escape menu.");
-        // Verify split View / Dev sections (2D/3D/Scenery + Lock checkboxes), Talk button on Journey card, and Q/E tab shoulder switchers!
+        // Verify split View / Dev sections (2D/3D/Scenery/Portraits + Lock checkboxes), Talk button on Journey card, and Q/E tab shoulder switchers!
         Check(Visible<Button>("View2DMode") != null && Visible<Button>("View3DMode") != null
+            && Visible<Button>("ViewPortraitsMode") != null
             && Visible<CheckBox>("Lock2DMode") != null && Visible<CheckBox>("Lock3DMode") != null
-            && Visible<CheckBox>("LockSceneryMode") != null
+            && Visible<CheckBox>("LockSceneryMode") != null && Visible<CheckBox>("LockPortraitsMode") != null
             && Visible<Button>("ViewWorldMode") != null && Visible<Button>("ViewSceneryMode") != null
             && Visible<Button>("ViewPixelsMode") != null && Visible<Button>("ActionConsole") != null
             && Visible<Button>("ActionTeleport") != null && Visible<Button>("DevTown") != null
             && Visible<Button>("DevLandmark") != null && Visible<Button>("ActionTalk") != null
             && Visible<Button>("TabPrev") != null && Visible<Button>("TabNext") != null,
-            "Escape menu has split 2D/3D/Scenery View + Lock checkboxes, Dev section, Companion Talk button, and Q/E tab switchers.");
+            "Escape menu has split 2D/3D/Scenery/Portraits View + Lock checkboxes, Dev section, Companion Talk button, and Q/E tab switchers.");
         await SnapWindow("ui-stone-escape-menu");
-        // Verify independent 2D/3D artwork toggling and Lock checkboxes preventing B/V from changing locked modes!
+        // Verify Info tab GitHub link and layout
+        await ClickControl(Visible<Button>("TabInfo"));
+        Check(g.Page == "menu-info" && Visible<Button>("InfoGithubLink") is { Text: TitleMenu.ProjectRepoLabel, MouseDefaultCursorShape: Control.CursorShape.PointingHand },
+            "Info tab displays the clickable GitHub repository link cleanly.");
+        await SnapWindow("ui-stone-info");
+        await ClickControl(Visible<Button>("TabMenu"));
+        Check(g.Page == "explore-menu", "Menu tab returns cleanly from Info tab.");
+        // Verify independent 2D/3D/Portraits artwork toggling and Lock checkboxes preventing B/V from changing locked modes!
+        await ClickControl(Visible<Button>("ViewPortraitsMode"));
+        Check(g.ArtworkPortraits != Artwork.Redrawn && g.Artwork2D == Artwork.Redrawn && g.Artwork3D == Artwork.Redrawn
+            && g.MemberPortrait(1, g.PortraitsRedrawn).EndsWith("hero.png") && !g.MemberPortrait(1, g.PortraitsRedrawn).Contains("redrawn_")
+            && g.MemberPortrait(12, g.PortraitsRedrawn).EndsWith("portrait_084.png"),
+            "ViewPortraitsMode toggles Portraits (Hero 002 & Valdyn 084) to Classic independently while keeping 2D/3D New.");
+        await ClickControl(Visible<Button>("ViewPortraitsMode"));
+        Check(g.ArtworkPortraits == Artwork.Redrawn
+            && g.MemberPortrait(1, g.PortraitsRedrawn).EndsWith("redrawn_hero.png")
+            && g.MemberPortrait(12, g.PortraitsRedrawn).EndsWith("redrawn_valdyn.png"),
+            "ViewPortraitsMode restores HD portraits for Hero 002 and Valdyn 084.");
         await ClickControl(Visible<Button>("View2DMode"));
         Check(g.Artwork2D != Artwork.Redrawn && g.Artwork3D == Artwork.Redrawn,
             "View2DMode toggles 2D to Classic independently while keeping 3D New.");
         await ClickControl(Visible<CheckBox>("Lock3DMode"));
         Check(Visible<CheckBox>("Lock3DMode").ButtonPressed, "Lock3DMode checkbox toggles ON.");
-        await ClickControl(Visible<Button>("ViewWorldMode")); // B switches only unlocked 2D back to Redrawn!
-        Check(g.Artwork2D == Artwork.Redrawn && g.Artwork3D == Artwork.Redrawn,
+        await ClickControl(Visible<Button>("ViewWorldMode")); // B switches unlocked 2D back to Redrawn (and keeps unlocked Portraits Redrawn)!
+        Check(g.Artwork2D == Artwork.Redrawn && g.Artwork3D == Artwork.Redrawn && g.ArtworkPortraits == Artwork.Redrawn,
             "With 3D locked, B only switches unlocked 2D mode back to New.");
         await ClickControl(Visible<CheckBox>("Lock2DMode"));
         await ClickControl(Visible<CheckBox>("LockSceneryMode"));
@@ -273,18 +291,58 @@ public partial class RouteCheck
         await Frames(2);
         await Tap(Key.B);
         await Frames(2);
-        Check(g.Artwork2D == Artwork.Redrawn && g.Artwork3D == Artwork.Redrawn,
-            "When both 2D and 3D are locked, in-game B changes neither.");
+        Check(g.Artwork2D == Artwork.Redrawn && g.Artwork3D == Artwork.Redrawn && g.ArtworkPortraits != Artwork.Redrawn,
+            "When 2D and 3D are locked but Portraits is unlocked, in-game B leaves 2D/3D untouched and flips Portraits.");
+        await Tap(Key.B);
+        await Frames(2);
+        Check(g.ArtworkPortraits == Artwork.Redrawn, "Second in-game B returns unlocked Portraits to Redrawn.");
         bool sceneryBefore = g.SceneryNew;
         await Tap(Key.V);
         await Frames(2);
         Check(g.SceneryNew == sceneryBefore, "When Scenery is locked, in-game V leaves scenery unchanged.");
         await Tap(Key.Escape);
         await Frames(2);
-        // Unlock all three checkboxes and restore defaults cleanly
+        // Now lock Portraits too and verify B changes nothing when all 3 are locked, then unlock 2D/3D while keeping Portraits locked!
+        await ClickControl(Visible<CheckBox>("LockPortraitsMode"));
+        await ClickControl(Visible<Button>("MenuResume"));
+        await Frames(2);
+        await Tap(Key.B);
+        await Frames(2);
+        Check(g.Artwork2D == Artwork.Redrawn && g.Artwork3D == Artwork.Redrawn && g.ArtworkPortraits == Artwork.Redrawn,
+            "When 2D, 3D, and Portraits are all locked, in-game B changes none of them.");
+        await Tap(Key.Escape);
+        await Frames(2);
         await ClickControl(Visible<CheckBox>("Lock2DMode"));
         await ClickControl(Visible<CheckBox>("Lock3DMode"));
+        await ClickControl(Visible<Button>("MenuResume"));
+        await Frames(2);
+        await Tap(Key.B);
+        await Frames(2);
+        Check(g.Artwork2D != Artwork.Redrawn && g.Artwork3D != Artwork.Redrawn && g.ArtworkPortraits == Artwork.Redrawn
+            && g.MemberPortrait(1, g.PortraitsRedrawn).EndsWith("redrawn_hero.png")
+            && g.MemberPortrait(12, g.PortraitsRedrawn).EndsWith("redrawn_valdyn.png"),
+            "With Portraits locked, in-game B switches 2D/3D to Classic while Hero 002 & Valdyn 084 stay on HD portraits.");
+        await Tap(Key.B);
+        await Frames(2);
+        Check(g.Artwork2D == Artwork.Redrawn && g.Artwork3D == Artwork.Redrawn && g.ArtworkPortraits == Artwork.Redrawn,
+            "Second B restores 2D/3D to Redrawn while locked Portraits remain Redrawn.");
+        await Tap(Key.Escape);
+        await Frames(2);
+        // Unlock remaining checkboxes and restore defaults cleanly
+        await ClickControl(Visible<CheckBox>("LockPortraitsMode"));
         await ClickControl(Visible<CheckBox>("LockSceneryMode"));
+        // Verify ArtworkPortraits & LockArtworkPortraits persistence (plus legacy default fallback)
+        string portraitCfg = Path.Combine(_out, "portrait-prefs-test.cfg");
+        if (File.Exists(portraitCfg)) File.Delete(portraitCfg);
+        var defaultPrefs = new ExplorerPreferences(portraitCfg);
+        Check(defaultPrefs.ArtworkPortraits == Artwork.Redrawn && !defaultPrefs.LockArtworkPortraits,
+            "Missing config defaults ArtworkPortraits to Redrawn and LockArtworkPortraits to false.");
+        defaultPrefs.ArtworkPortraits = Artwork.Original;
+        defaultPrefs.LockArtworkPortraits = true;
+        Check(defaultPrefs.Save() == Error.Ok, "Portrait artwork preferences save cleanly to cfg.");
+        var reloadedPrefs = new ExplorerPreferences(portraitCfg);
+        Check(reloadedPrefs.ArtworkPortraits == Artwork.Original && reloadedPrefs.LockArtworkPortraits,
+            "ArtworkPortraits and LockArtworkPortraits round-trip through options.cfg.");
         // Verify Q / E keyboard tab cycling (and clicking TabPrev / TabNext)
         await Tap(Key.E);
         await Frames(2);
@@ -1046,5 +1104,157 @@ public partial class RouteCheck
         Check(!g.NoEncounters && noencOff == "Random encounters enabled.", $"noencounters 0 disabled ('{noencOff}').");
         q.ClearActiveBuffs();
         g.UpdateWorldLight();
+
+        // 24. Verify Dead Skull Portrait (#1), Radial Center Warp (#2), Blocked Camp Menu (#3), & Right-Click Min/Max (#5)!
+        async Task RightClickControl(Control target)
+        {
+            var pt = target.GetGlobalRect().GetCenter();
+            GetViewport().PushInput(new InputEventMouseMotion { Position = pt, GlobalPosition = pt }, true);
+            foreach (bool down in new[] { true, false })
+                GetViewport().PushInput(new InputEventMouseButton { Position = pt, GlobalPosition = pt, ButtonIndex = MouseButton.Right, Pressed = down }, true);
+            await Frames(2);
+        }
+
+        // Return to Illien (Map 416 — town where resting is blocked, great lighting & scenery!)
+        Check(g.GoTo(416, new(13, 3), 3), "Return to Illien for Dead Skull, Radial, Blocked Camp & Right-Click checks.");
+        q.Party.Elapsed = 48 * 8;
+        g.UpdateWorldLight();
+        await Frames(3);
+
+        // #1: Dead party member skull portrait across Party Rail & Character Sheet / Inventory (both Classic & Redrawn)
+        string egilLivingClassic = g.MemberPortrait(8, false);
+        string egilLivingRedrawn = g.MemberPortrait(8, true);
+        q.Vitals.Reward(8, "Conditions", "Add", 13, 1, false); // DeadCorpse + HP = 0
+        g.RefreshParty();
+        await Frames(2);
+        Check(q.IsMemberDead(8), "Egil is marked dead (HP 0 / DeadCorpse).");
+        Check(g.MemberPortrait(8, false).EndsWith("Skull.png", StringComparison.OrdinalIgnoreCase),
+            $"Dead Egil uses classic Skull.png in Classic mode ('{g.MemberPortrait(8, false)}').");
+        Check(g.MemberPortrait(8, true) == Companion.DeadPortraitPath(true),
+            $"Dead Egil resolves DeadPortraitPath in Redrawn mode ('{g.MemberPortrait(8, true)}').");
+        var egilRailBtn = Visible<Button>("PartyPortrait8");
+        var egilRailPic = egilRailBtn.GetChildren().OfType<TextureRect>().First();
+        var expectedSkullTex = GD.Load<Texture2D>(Companion.DeadPortraitPath(g.PortraitsRedrawn));
+        Check(egilRailPic.Texture == expectedSkullTex,
+            "Dead Egil's Party Rail portrait displays the skull texture outside combat.");
+        await SnapWindow("ui-dead-skull-rail");
+        await TapAlt(Key.Key2);
+        Check(g.Page == "inventory" && g.SelectedMemberId == 8, "Alt+2 opens dead Egil's character sheet / inventory.");
+        await SnapWindow("ui-dead-skull-sheet");
+        // #5a: Right-click '-' / '+' in Drop Gold / Rations picker
+        g.ExecuteCommand("gold 250");
+        await TapAlt(Key.Key1); // Switch to Thalion who has gold
+        await Frames(2);
+        await ClickControl(Visible<Button>("DropFunds"));
+        await Frames(2);
+        int thalionGold = pack.Purse(1).Gold;
+        await RightClickControl(Visible<Button>("DropAmountUp"));
+        Check(Visible<Label>("DropFundsAmount").Text == thalionGold.ToString(),
+            "Right-clicking '+' in Drop Gold jumps straight to max carried gold.");
+        await RightClickControl(Visible<Button>("DropAmountDown"));
+        Check(Visible<Label>("DropFundsAmount").Text == "1",
+            "Right-clicking '-' in Drop Gold jumps straight to 1.");
+        await ClickControl(Visible<Button>("DropFundsBack"));
+        await Tap(Key.Escape);
+        await Frames(2);
+        // Revive Egil and verify his living portrait restores cleanly
+        g.ExecuteCommand("revive");
+        g.RefreshParty();
+        await Frames(2);
+        Check(!q.IsMemberDead(8) && g.MemberPortrait(8, false) == egilLivingClassic && g.MemberPortrait(8, true) == egilLivingRedrawn,
+            "Reviving Egil restores his living portrait in both Classic and Redrawn modes.");
+
+        // #2: Radial menu center warp target uses viewport coords (no double GetFinalTransform scale!) + stale opening-frame motion guard
+        var radialCenter = g.RadialCenter();
+        var warpTarget = g.RadialWarpTarget();
+        Check(warpTarget.DistanceTo(radialCenter) < 1f,
+            $"Radial warp target ({warpTarget.X:F1},{warpTarget.Y:F1}) matches RadialCenter ({radialCenter.X:F1},{radialCenter.Y:F1}) without double transform.");
+        GetViewport().PushInput(new InputEventKey { Keycode = Key.Tab, Pressed = true }, true);
+        // Inject a stale bottom-right corner mouse motion on the exact opening frame — must be ignored!
+        GetViewport().PushInput(new InputEventMouseMotion { Position = g.Size - new Vector2(4, 4), GlobalPosition = g.Size - new Vector2(4, 4) }, true);
+        await Frames(2);
+        Check(g.RadialOpen && g.RadialSelected == -1,
+            "Stale corner mouse motion on radial opening frame leaves center hub neutral (-1).");
+        GetViewport().PushInput(new InputEventKey { Keycode = Key.Tab, Pressed = false }, true);
+        await Frames(2);
+        Check(!g.RadialOpen && g.Page == "", "Releasing Tab after neutral open cancels radial cleanly with no accidental action.");
+
+        // #3: Resting menu ALWAYS opens even where resting is disallowed (Illien), disables Sleep, shows inline warning, keeps Magic & Scrolls active!
+        var restQuick = Visible<Button>("QuickSlotRest");
+        Check(restQuick.IsVisibleInTree() && !restQuick.Disabled, "QuickSlotRest remains enabled even in towns where sleeping is blocked.");
+        await Tap(Key.R);
+        await Frames(2);
+        var blockedSleep = Visible<Button>("CampSleep");
+        var campMagic = Visible<Button>("CampMagic");
+        var campScroll = Visible<Button>("CampReadScroll");
+        var campStatus = Visible<Label>("CampStatusText");
+        Check(g.Page == "camp" && blockedSleep.Disabled && !campMagic.Disabled && !campScroll.Disabled,
+            "Blocked-rest map opens Camp UI with Sleep disabled while Camp Magic and Read Scroll stay enabled.");
+        Check(campStatus.Text.Contains(GameText.T("Resting is not possible here."))
+            && campStatus.Text.Contains(GameText.T("You can still cast camp magic or read spell scrolls here.")),
+            $"Blocked Camp UI displays clear localized inline warning ('{campStatus.Text}').");
+        await SnapWindow("ui-camp-blocked");
+        await ClickControl(campScroll);
+        await Frames(2);
+        Check(g.Page == "camp" && Visible<OptionButton>("CampScrollReader") != null,
+            "Clicking Read Scroll inside blocked Camp UI activates the inline scroll reader.");
+        await Tap(Key.Escape);
+        await Frames(2);
+        await ClickControl(Visible<Button>("CampMagic"));
+        await Frames(2);
+        Check(g.Page == "field-magic" || g.Page == "camp-magic",
+            $"Clicking Camp Magic inside blocked Camp UI opens spellcasting (page='{g.Page}').");
+        await Tap(Key.Escape);
+        await Frames(2);
+        if (g.Page == "camp") { await Tap(Key.Escape); await Frames(2); }
+        Check(g.Page == "", "Escape closes blocked Camp UI cleanly.");
+
+        // #5b: Right-click '-' / '+' in Companion Transfer Gold/Rations
+        await ClickControl(Visible<Button>("QuickSlotTalk"));
+        await ClickControl(Visible<Button>("PartyPortrait8"));
+        await ClickControl(Visible<Button>("CompanionTransferGold"));
+        await ClickControl(Visible<Button>("PartyPortrait1"));
+        int expectedTransferMax = Math.Max(1, Math.Max(pack.Purse(1).Gold, pack.Purse(8).Gold));
+        await RightClickControl(Visible<Button>("TransferAmountUp"));
+        Check(Visible<Label>("TransferAmount").Text == expectedTransferMax.ToString(),
+            "Right-clicking '+' in Companion Transfer jumps straight to max.");
+        await RightClickControl(Visible<Button>("TransferAmountDown"));
+        Check(Visible<Label>("TransferAmount").Text == "1",
+            "Right-clicking '-' in Companion Transfer jumps straight to 1.");
+        await Tap(Key.Escape);
+        await Frames(2);
+        await Tap(Key.Escape);
+        await Frames(2);
+
+        // #5c: Right-click '-' / '+' in Trader Buy/Sell
+        var openTrader24 = typeof(Expedition).GetMethod("OpenTrader", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        int merchId = 1;
+        for (int candidate = 1; candidate <= 10; candidate++)
+        {
+            if (Array.FindIndex(pack.Store(candidate), 0, Math.Min(12, pack.Store(candidate).Length), s => !s.Empty && s.Amount > 1) >= 0)
+            {
+                merchId = candidate;
+                break;
+            }
+        }
+        openTrader24.Invoke(g, new object[] { merchId });
+        await Frames(3);
+        Check(g.Page == "trader", "Opened Trader screen for right-click amount stepper check.");
+        var merchStock = pack.Store(merchId);
+        int stackIdx = Array.FindIndex(merchStock, 0, Math.Min(12, merchStock.Length), s => !s.Empty && s.Amount > 1);
+        Check(stackIdx >= 0, $"Merchant {merchId} carries a stacked item in row 0..2 to verify right-click Min/Max.");
+        if (stackIdx >= 0)
+        {
+            await ClickControl(Visible<Button>("Stock" + stackIdx));
+            int expectedMax = Math.Min(99, merchStock[stackIdx].Amount);
+            await RightClickControl(Visible<Button>("AmountUp"));
+            Check(Visible<Label>("Quantity").Text == GameText.F($"Qty {expectedMax}"),
+                $"Right-clicking '+' in Trader Buy jumps straight from 1 to {expectedMax} ('{Visible<Label>("Quantity").Text}').");
+            await RightClickControl(Visible<Button>("AmountDown"));
+            Check(Visible<Label>("Quantity").Text == GameText.F($"Qty {1}"),
+                "Right-clicking '-' in Trader Buy jumps straight back to 1.");
+        }
+        await Tap(Key.Escape);
+        await Frames(2);
     }
 }

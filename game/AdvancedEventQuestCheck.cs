@@ -248,6 +248,27 @@ public partial class RouteCheck
         await Tap(Key.Escape);
         Check(q.Variable(234) && q.PartyItemCount(208)==1,"Collect Ferdinand's Silver Cutlery exactly once");
 
+        // Regression: Grandfather's secret-room bookshelf (Map 262 text[3]) strips General Changes / Generelle Änderungen
+        await FaceQuestTile(262,At(8,2));
+        await Tap(Key.Space);
+        Check(g.Page=="map-decision","Grandfather's secret-room bookshelf prompts to read the Episode III book");
+        await Tap(Key.Enter);
+        Check(g.Page=="map-story" && QuestText("green jewel") && QuestText("Spannenberg") && QuestText("Burnville") &&
+            !QuestText("general changes") && !QuestText("attacks per round"),
+            "Secret-room bookshelf note keeps Episode III quest remarks and omits the General Changes balance list");
+        await ReadQuestPopups();
+        using (var deDoc=System.Text.Json.JsonDocument.Parse(FileAccess.GetFileAsString("res://art/advanced/german/world/map-texts.json")))
+        {
+            string deRaw=deDoc.RootElement.GetProperty("262").GetProperty("Texts")[3].GetString()!;
+            string deFiltered=Expedition.FilterStoryMapText(262,3,deRaw);
+            Check(deFiltered.Contains("EPISODE III - THE GREEN JEWEL",StringComparison.OrdinalIgnoreCase) &&
+                deFiltered.Contains("SPANNENBERG",StringComparison.OrdinalIgnoreCase) &&
+                deFiltered.Contains("BURNVILLE",StringComparison.OrdinalIgnoreCase) &&
+                !deFiltered.Contains("GENERELLE ÄNDERUNGEN",StringComparison.OrdinalIgnoreCase) &&
+                !deFiltered.Contains("ATTACKEN PRO RUNDE",StringComparison.OrdinalIgnoreCase),
+                "German secret-room bookshelf note keeps Episode III quest remarks and omits Generelle Änderungen");
+        }
+
         Checkpoint.Save(g);
         await Tap(Key.F9);
         Check(q.PartyItemCount(407)==1 && q.PartyItemCount(208)==1 &&

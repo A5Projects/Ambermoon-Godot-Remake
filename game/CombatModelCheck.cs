@@ -50,6 +50,28 @@ internal static class CombatModelCheck
         spells.Win();
         Check(spells.Outcome==CombatOutcome.Victory && spells.Experience==780 &&
             spells.Loot.Where(s=>s.Id==284).Sum(s=>s.Amount)==1,"The win command resolves the same original Reg loot and group XP");
+        var rawArrows=spells.Units.Where(u=>u.Enemy).SelectMany(u=>u.Stock).Where(s=>!s.Empty && s.Id==203).ToArray();
+        var rawStones=spells.Units.Where(u=>u.Enemy).SelectMany(u=>u.Stock).Where(s=>!s.Empty && s.Id==202).ToArray();
+        var regArrows=spells.Loot.Where(s=>s.Id==203).ToArray();
+        var regStones=spells.Loot.Where(s=>s.Id==202).ToArray();
+        Check(rawArrows.Length>=2 && regArrows.Length==1 && regArrows[0].Amount==rawArrows.Sum(s=>s.Amount) &&
+            rawStones.Length>=2 && regStones.Length==1 && regStones[0].Amount==rawStones.Sum(s=>s.Amount),
+            $"Post-combat loot merges stackable drops across enemy inventory/quivers and multiple enemies (arrows {rawArrows.Length}->{regArrows.Length} x{regArrows.Single().Amount}, slingstones {rawStones.Length}->{regStones.Length} x{regStones.Single().Amount})");
+        var combinedArrows=CombatBattle.MergeLoot([new(203,12,0,0),new(183,1,0,0),new(203,15,0,0),new(183,1,0,0),new(203,8,0,0)]);
+        Check(combinedArrows.Count(s=>s.Id==203)==1 && combinedArrows.Single(s=>s.Id==203).Amount==35 && combinedArrows.Count(s=>s.Id==183)==2,
+            "MergeLoot combines 12+15+8 stackable arrows into one 35-arrow stack while keeping non-stackable shortswords separate");
+        var splitArrows=CombatBattle.MergeLoot([new(203,60,0,0),new(203,60,0,0)]);
+        Check(splitArrows.Length==2 && splitArrows[0].Amount==99 && splitArrows[1].Amount==21,
+            "MergeLoot caps merged stacks at 99 and spills remainder cleanly (60+60 -> 99+21)");
+        var distinctMeta=CombatBattle.MergeLoot([new(138,5,0,1,7),new(138,4,0,1,3),new(138,6,0,1,7)]);
+        Check(distinctMeta.Length==2 && distinctMeta[0].Amount==11 && distinctMeta[0].Recharges==7 && distinctMeta[1].Amount==4 && distinctMeta[1].Recharges==3,
+            "MergeLoot keeps stackable items with different flags/charges/recharges separate while merging exact matches");
+        var autoOriginal=new CombatBattle(q,30,CombatDifficulty.Original,19);
+        Check(!autoOriginal.GodMode,"Fresh CombatBattle starts with GodMode disabled");
+        autoOriginal.PlanAutoOrders();
+        autoOriginal.ResolveRound();
+        Check(!autoOriginal.GodMode && autoOriginal.Outcome==CombatOutcome.Ongoing && autoOriginal.At(14) is {Alive:true},
+            "Auto-battle on Original difficulty uses normal damage rules without enabling godmode or instant-killing enemies");
         var referenceReg=new CombatBattle(q,30,CombatDifficulty.Original,0).At(0)!;
         foreach (var level in Enum.GetValues<CombatDifficulty>())
             Check(new CombatBattle(q,30,level,0).At(0)!.Hp==referenceReg.Hp && referenceReg.MaxHp==180,$"{level} preserves the original cap and the same seeded opening roll for Reg");
