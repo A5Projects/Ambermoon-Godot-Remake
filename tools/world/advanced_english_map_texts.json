@@ -1,0 +1,21 @@
+{
+  "missing": {
+    "465": {
+      "12": "Heat flares from the parchment in your pack. Bats wheel wildly through the vault. A faint laugh echoes as the swarm settles across the ceiling."
+    },
+    "473": {
+      "30": "As you stow the essence, a voice speaks from the stone.",
+      "31": "\"Search the wine cellar. Return what you find there to its owner to unlock the power within my essence.\"",
+      "32": "\"Return the wine cellar brooch to its owner. Only then can you draw power from my essence.\"",
+      "33": "\"Sandra, the healer in Spannenberg, can help you with my essence. Take it to her.\""
+    }
+  },
+  "untranslated": {
+    "369": {
+      "2": {
+        "source_sha256": "aad408cd83da7f12c4a1b3bf467df2b3e47c8b844628584580de2fa1cfbad60b",
+        "text": "The ancient machinery senses ~LEAD~ trying to open the wall compartment. Guards appear behind you."
+      }
+    }
+  }
+}

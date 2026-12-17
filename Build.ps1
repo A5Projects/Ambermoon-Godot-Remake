@@ -1,0 +1,180 @@
+﻿param([switch]$Export,
+      [switch]$PackageRelease,
+      [string]$WindowsDirectory = (Join-Path $PSScriptRoot 'Windows'),
+      [string]$ReleaseDirectory = (Join-Path $PSScriptRoot 'Release\Ambermoon'))
+$ErrorActionPreference = 'Stop'
+$workspace = Split-Path $PSScriptRoot
+$project = Join-Path $PSScriptRoot 'game'
+$outputDir = [IO.Path]::GetFullPath($WindowsDirectory)
+$releaseDir = [IO.Path]::GetFullPath($ReleaseDirectory)
+$sdk = Join-Path $workspace '.tools/dotnet'
+$editorDir = Join-Path $workspace '.tools/godot-net/Godot_v4.7.2-stable_mono_win64'
+$editor = Join-Path $editorDir 'Godot_v4.7.2-stable_mono_win64_console.exe'
+$env:PATH = "$sdk;$env:PATH"
+$env:DOTNET_ROOT = $sdk
+$env:DOTNET_CLI_HOME = Join-Path $workspace '.tools/dotnet-home'
+$env:DOTNET_NOLOGO = '1'
+$env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
+$env:NUGET_PACKAGES = Join-Path $workspace '.tools/dotnet-home/.nuget/packages'
+$env:APPDATA = Join-Path $workspace '.tools/ambermoon-port-lighting/profile'
+$env:LOCALAPPDATA = Join-Path $workspace '.tools/ambermoon-port-lighting/local'
+$env:MSBUILDDISABLENODEREUSE = '1'
+New-Item -ItemType Directory -Force $env:APPDATA,$env:LOCALAPPDATA | Out-Null
+
+function Test-ExecutableUnlocked([string]$ExecutablePath) {
+    if (Test-Path -LiteralPath $ExecutablePath) {
+        # Check before Godot writes the managed files alongside the executable.
+        $probe = [IO.File]::Open($ExecutablePath, 'Open', 'ReadWrite', 'None')
+        $probe.Dispose()
+    }
+}
+
+$prevExcludeChecks = $env:ExcludeChecks
+Push-Location $project
+try {
+    $runDevBuild = (-not $PackageRelease) -or $Export
+    $imported = $false
+
+    if ($runDevBuild) {
+        $env:ExcludeChecks = 'false'
+        & (Join-Path $sdk 'dotnet.exe') build Ambermoon.csproj --nologo -m:1 -nodeReuse:false -p:ExcludeChecks=false
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        & $editor --headless --import --path $project
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        $imported = $true
+        if ($Export) {
+            New-Item -ItemType Directory -Force $outputDir | Out-Null
+            $executable = Join-Path $outputDir 'Ambermoon.exe'
+            Test-ExecutableUnlocked $executable
+            & $editor --headless --path $project --export-release 'Windows Desktop' $executable
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            Copy-Item -Recurse -Force -LiteralPath (Join-Path $PSScriptRoot 'notices') -Destination $outputDir
+        }
+    }
+
+    if ($PackageRelease) {
+        if ($releaseDir.TrimEnd('\') -ieq $outputDir.TrimEnd('\')) {
+            throw "ReleaseDirectory must not equal WindowsDirectory ('$outputDir') to keep local Saves and screenshots untouched."
+        }
+        $env:ExcludeChecks = 'true'
+        & (Join-Path $sdk 'dotnet.exe') build Ambermoon.csproj -c Release --nologo -m:1 -nodeReuse:false -p:ExcludeChecks=true
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        if (-not $imported) {
+            & $editor --headless --import --path $project
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            $imported = $true
+        }
+
+        New-Item -ItemType Directory -Force $releaseDir | Out-Null
+        $releaseExe = Join-Path $releaseDir 'Ambermoon.exe'
+        Test-ExecutableUnlocked $releaseExe
+
+        # Refresh managed data and notices cleanly without touching any user Saves/ or screenshots/.
+        foreach ($stale in @('data_Ambermoon_windows_x86_64', 'notices')) {
+            $stalePath = Join-Path $releaseDir $stale
+            if (Test-Path -LiteralPath $stalePath) { Remove-Item -Recurse -Force -LiteralPath $stalePath }
+        }
+
+        & $editor --headless --path $project --export-release 'Windows Desktop Release' $releaseExe
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+        # Strip debug symbols and crash/diagnostic binaries from the clean release payload.
+        $dataDir = Join-Path $releaseDir 'data_Ambermoon_windows_x86_64'
+        if (Test-Path -LiteralPath $dataDir) {
+            $stripPatterns = @(
+                '*.pdb',
+                'createdump.exe',
+                'mscordaccore*.dll',
+                'mscordbi.dll',
+                'Microsoft.DiaSymReader.Native.amd64.dll'
+            )
+            foreach ($pat in $stripPatterns) {
+                Get-ChildItem -Path $dataDir -Filter $pat -File -ErrorAction SilentlyContinue | Remove-Item -Force
+            }
+        }
+
+        Copy-Item -Recurse -Force -LiteralPath (Join-Path $PSScriptRoot 'notices') -Destination $releaseDir
+
+        $releaseReadme = @"
+AMBERMOON GODOT REMAKE v0.1.0 (Godot 4.7.2 .NET — Advanced 1.33 Campaign)
+=========================================================================
+https://github.com/A5Projects/Ambermoon-Godot-Remake
+
+HOW TO PLAY
+-----------
+Run Ambermoon.exe. Keep the adjacent data_Ambermoon_windows_x86_64 folder beside
+the executable — it contains the managed game assembly and self-contained .NET
+runtime.
+
+On launch, choose English or Deutsch. Your selection is remembered automatically
+and opens the title menu over the original Lyramion panorama.
+
+KEY CONTROLS (all remappable in Esc -> Settings -> Keybindings)
+---------------------------------------------------------------
+  WASD / Arrows      Walk / strafe (hold left mouse in 2D to steer)
+  Mouse / Q & E      Look / turn in first person
+  Shift / CapsLock   Sprint / toggle sprint
+  Space / Enter      Interact, talk, open chest/door, or confirm
+  Right Mouse        Context menu for nearby interactions
+  X (hold) / C       Free mouse cursor in first-person views
+  Tab / Middle Mouse Action wheel (radial quick menu)
+  H / Num 1-9        Toggle / use bottom-right 9-block quick action HUD
+  I / F8             Inventory & character sheet / Party & formation
+  Alt+1 - Alt+6      Open party member 1-6 inventory directly
+  J (or F7)          Quest journal
+  M / G              Local automap (3D towns & dungeons) / Fast travel points
+  R / 5              Camp & rest / Wait hours
+  T                  Board or dismount transport
+  F5 / Ctrl+S        Quicksave
+  F9                 Quickload (works during exploration or combat)
+  U                  Toggle Auto-Battle in combat
+  F10 / Esc          Party menu, Save/Load, Settings, or Close
+  F12                Save screenshot to screenshots/
+
+GRAPHICS & PERFORMANCE SWITCHES
+-------------------------------
+  B                  Toggle Redrawn HD artwork vs Classic artwork in place
+  P                  Switch Classic mode between Classic 2x and Original pixels
+  V                  Toggle 3D scenery sprites between New 2D and Classic 2D
+  Settings -> Display -> Dungeon GI:
+                     High (SDFGI) enables dynamic dungeon bounce lighting (default);
+                     Standard uses lighter clustered firelight for mid-range GPUs.
+
+DEVELOPER TOOLS & CONSOLE (OPT-IN)
+----------------------------------
+Developer tools are OFF by default for a clean playthrough. Enable them anytime
+in Esc -> Settings -> Gameplay -> Developer tools (or launch with -- --dev) to
+unlock the Escape-menu Dev panel and hotkeys:
+  F11                Exploration / battle console (help, notired, noencounters,
+                     heal, cure, gold, food, light, clairvoyance, explore, etc.)
+  Ctrl+M             Teleport atlas (all 479 maps)
+  F6 / F4            Spannenberg shortcut / city landmark camera tour
+
+PORTABLE SAVES & AMBERMOON.NET COMPATIBILITY
+--------------------------------------------
+Saves are stored in native Ambermoon.net Advanced format beside Ambermoon.exe:
+  Saves/advanced_english/Save.XX
+  Saves/advanced_german/Save.XX
+If the game folder is read-only (e.g. Program Files), saves and screenshots
+automatically fall back to %APPDATA%\Ambermoon Godot Port\.
+
+Use Esc -> Load -> Browse... (or Esc -> Save -> Other save folders...) to import
+or export journeys directly with Ambermoon.net (Advanced 1.33).
+
+CREDITS & LICENSES
+------------------
+See notices/CREDITS-AND-ASSETS.txt and the license files inside notices/ for
+full attributions (Thalion Software, Matthias Steinwachs, Pyrdacor/Ambermoon.net,
+A5Projects Immersive Edition, Godot Engine 4.7.2, and .NET 8).
+"@
+        $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+        [IO.File]::WriteAllText((Join-Path $releaseDir 'README.txt'), $releaseReadme, $utf8NoBom)
+    }
+} finally {
+    if ($null -eq $prevExcludeChecks) {
+        Remove-Item Env:ExcludeChecks -ErrorAction SilentlyContinue
+    } else {
+        $env:ExcludeChecks = $prevExcludeChecks
+    }
+    Pop-Location
+}

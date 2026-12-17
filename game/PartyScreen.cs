@@ -1,0 +1,672 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+using static Interface;
+
+public partial class Expedition
+{
+    internal const int PartyBackdropWidth = 70;
+    internal const int PartyOverlayMargin = 74;
+    private const int PartyTopMargin = 38;
+    private const int PartyCardWidth = 66;
+    private const int PartyCardHeight = 89;
+    private const int PartyCardGap = 3;
+
+    Panel? _partyBackdrop;
+    Control? _partyRail;
+    Control? _partyStatuses;
+    int _selectedMember = 1;
+    bool _pickingTalkTarget;
+    bool _stoneFullScreen;
+    Action<int>? _railPick;
+    Action<int, string>? _railDropItem;
+    Func<int, string?>? _railDimReason;
+    int? _railActiveOverride;
+    internal int SelectedMemberId => Journal.Party.Contains(_selectedMember) ? _selectedMember : 1;
+
+    private static readonly Dictionary<(uint Bg, uint Border, int Width), StyleBoxFlat> PortraitCardStyles = new();
+    private static StyleBoxFlat? _stoneRailBackdropStyle, _hudRailBackdropStyle;
+
+    internal static void ReleasePartyStyles()
+    {
+        PortraitCardStyles.Clear();
+        _stoneRailBackdropStyle = _hudRailBackdropStyle = null;
+    }
+
+    internal void SelectMember(int id, bool refresh = true)
+    {
+        _selectedMember = Journal.Party.Contains(id) ? id : 1;
+        Journal.Party.TextLeader = _selectedMember;
+        if (refresh) RefreshParty();
+    }
+
+    internal bool PartyHudHit(Vector2 point)
+    {
+        if (_partyBackdrop != null && _partyBackdrop.IsVisibleInTree() && _partyBackdrop.GetGlobalRect().HasPoint(point))
+            return true;
+        if (_partyStatuses != null && _partyStatuses.IsVisibleInTree())
+        {
+            foreach (Node child in _partyStatuses.GetChildren())
+                if (child is Control c && c.IsVisibleInTree() && c.GetGlobalRect().HasPoint(point))
+                    return true;
+        }
+        return false;
+    }
+
+    private static List<(string Kind, string Tip)> CollectMemberStatuses(CombatCondition cond, bool overloaded)
+    {
+        var list = new List<(string, string)>();
+        if ((cond & (CombatCondition.DeadCorpse | CombatCondition.DeadAshes | CombatCondition.DeadDust)) != 0)
+            list.Add(("dead", GameText.T("Dead — Needs revival")));
+        if ((cond & CombatCondition.Petrified) != 0)
+            list.Add(("petrified", GameText.T("Petrified — Turned to stone")));
+        if ((cond & CombatCondition.Poisoned) != 0)
+            list.Add(("poison", GameText.T("Poisoned — Loses health over time")));
+        if ((cond & CombatCondition.Diseased) != 0)
+            list.Add(("disease", GameText.T("Diseased — Weakened by illness")));
+        if ((cond & CombatCondition.Crazy) != 0)
+            list.Add(("confused", GameText.T("Crazy — Confused in combat")));
+        if ((cond & CombatCondition.Sleep) != 0)
+            list.Add(("sleep", GameText.T("Sleep — Asleep until woken")));
+        if ((cond & CombatCondition.Blind) != 0)
+            list.Add(("blind", GameText.T("Blind — Reduced accuracy")));
+        if ((cond & CombatCondition.Lamed) != 0)
+            list.Add(("lamed", GameText.T("Lamed — Cannot act")));
+        if ((cond & CombatCondition.Panic) != 0)
+            list.Add(("panic", GameText.T("Panic — Fleeing in fear")));
+        if ((cond & CombatCondition.Drugged) != 0)
+            list.Add(("drugged", GameText.T("Drugged — Disoriented")));
+        if ((cond & CombatCondition.Exhausted) != 0)
+            list.Add(("exhausted", GameText.T("Exhausted — Needs rest")));
+        if ((cond & CombatCondition.Aging) != 0)
+            list.Add(("aging", GameText.T("Aging — Drained by rapid aging")));
+        if ((cond & CombatCondition.Irritated) != 0)
+            list.Add(("irritated", GameText.T("Irritated — Distracted")));
+        if ((cond & CombatCondition.Fleeing) != 0)
+            list.Add(("fleeing", GameText.T("Fleeing — Escaping combat")));
+        if (overloaded)
+            list.Add(("overloaded", GameText.T("Overloaded — Carrying too much weight")));
+        return list;
+    }
+
+    internal void RefreshParty()
+    {
+        if (_partyRail == null || _partyBackdrop == null || _partyStatuses == null) return;
+        if (!Journal.Party.Contains(_selectedMember)) _selectedMember = 1;
+        foreach (Node child in _partyRail.GetChildren()) { _partyRail.RemoveChild(child); child.QueueFree(); }
+        foreach (Node child in _partyStatuses.GetChildren()) { _partyStatuses.RemoveChild(child); child.QueueFree(); }
+
+        int count = Journal.Party.Members.Count;
+        // Symmetrical gap below flush-top bar (y=26): top gap 10px (y=36), bottom gap 11px (y=589..600) for full 6-party stack.
+        int stackHeight = count > 0 ? count * PartyCardHeight + (count - 1) * PartyCardGap : 0;
+        _partyBackdrop.Visible = count > 0 || _stoneFullScreen;
+        if (_stoneFullScreen)
+        {
+            float viewH = MathF.Max(600f, GetViewportRect().Size.Y);
+            _partyBackdrop.Position = new Vector2(0, 26);
+            _partyBackdrop.Size = new Vector2(PartyOverlayMargin, MathF.Max(stackHeight + 20, viewH - 26));
+            _stoneRailBackdropStyle ??= new StyleBoxFlat
+            {
+                BgColor = new Color("#272922"),
+                BorderColor = new Color("#6e705c"),
+                BorderWidthRight = 2
+            };
+            _partyBackdrop.AddThemeStyleboxOverride("panel", _stoneRailBackdropStyle);
+        }
+        else
+        {
+            _partyBackdrop.Position = new Vector2(0, PartyTopMargin - 2);
+            _partyBackdrop.Size = new Vector2(PartyBackdropWidth, stackHeight + 4);
+            _hudRailBackdropStyle ??= new StyleBoxFlat
+            {
+                BgColor = new Color(0.035f, 0.040f, 0.048f, 0.50f),
+                BorderColor = new Color(0.68f, 0.61f, 0.45f, 0.24f),
+                BorderWidthRight = 1, BorderWidthTop = 1, BorderWidthBottom = 1, BorderWidthLeft = 0,
+                CornerRadiusTopRight = 6, CornerRadiusBottomRight = 6
+            };
+            _partyBackdrop.AddThemeStyleboxOverride("panel", _hudRailBackdropStyle);
+        }
+        int activeId = _railActiveOverride ?? _selectedMember;
+        bool inCombatScreen = CombatActive && Page == "combat" && ActiveBattle != null;
+        _partyRail.Position = new Vector2(0, PartyTopMargin);
+        _partyRail.Size = new Vector2(PartyOverlayMargin, Math.Max(1, stackHeight));
+        _partyStatuses.Position = new Vector2(inCombatScreen ? PartyOverlayMargin + 1 : PartyBackdropWidth + 2, PartyTopMargin);
+        _partyStatuses.Size = new Vector2(40, Math.Max(1, stackHeight));
+        _partyStatuses.Visible = !_stoneFullScreen || inCombatScreen;
+        if (inCombatScreen && _partyStatuses.GetParent() == this)
+            MoveChild(_partyStatuses, GetChildCount() - 1);
+        int row = 0;
+        foreach (int id in Journal.Party.Members)
+        {
+            var member = Journal.Party.Describe(id);
+            var vitals = Journal.Vitals.Current(id);
+            var combatUnit = CombatActive && ActiveBattle != null
+                ? ActiveBattle.Units.FirstOrDefault(u => !u.Enemy && u.Id == id)
+                : null;
+            int dispHp = combatUnit != null ? (inCombatScreen ? DisplayUnit(combatUnit).Hp : combatUnit.Hp) : vitals.Hp;
+            int dispMaxHp = combatUnit?.MaxHp ?? Journal.Vitals.MaxHp(id);
+            int dispSp = combatUnit?.Sp ?? vitals.Sp;
+            int dispMaxSp = combatUnit?.MaxSp ?? Journal.Vitals.MaxSp(id);
+            var dispCond = combatUnit?.Conditions ?? vitals.Conditions;
+            bool fled = combatUnit != null && (inCombatScreen ? HasFled(combatUnit) : combatUnit.Fled);
+            bool deadInBattle = combatUnit != null && dispHp == 0;
+            bool selected = id == activeId;
+            string? dimReason = _stoneFullScreen ? _railDimReason?.Invoke(id) : null;
+            bool dimmed = dimReason != null || (combatUnit != null && (deadInBattle || fled));
+            bool overloaded = !CombatActive && Journal.Vitals.CarriedWeightOf(id) > Journal.Vitals.WeightLimitOf(id);
+            int cardY = row++ * (PartyCardHeight + PartyCardGap);
+
+            bool combatCanTarget = inCombatScreen && combatUnit != null && combatUnit.Alive && CanCommand && !_spellList && (
+                _blinkSource == -1 && ActiveBattle!.CanBlinkMember(combatUnit.Cell) ||
+                _picking == CombatOrderKind.Cast && _fighter != null && ActiveBattle!.CanOrder(_fighter, CombatOrderKind.Cast, combatUnit.Cell, _spell));
+
+            var button = Put(_partyRail, new PartyPortraitButton
+            {
+                Name = inCombatScreen ? "Fighter" + id : "PartyPortrait" + id,
+                FocusMode = FocusModeEnum.None,
+                MouseDefaultCursorShape = dimmed && !combatCanTarget ? CursorShape.Arrow : CursorShape.PointingHand,
+                Disabled = inCombatScreen && (!CanCommand || combatUnit == null || !combatUnit.Alive),
+                CanDropStock = () => _lootSheet is { IsChest: true },
+                DropStock = index =>
+                {
+                    if (_lootSheet is not { IsChest: true } sheet) return;
+                    SelectMember(id);
+                    sheet.LootSlotTo(index, Journal.Vitals.InventoryFor(id));
+                },
+                CanDropItem = () => _railDropItem != null && id != activeId,
+                DropItem = key => _railDropItem?.Invoke(id, key)
+            }, 2, cardY, PartyCardWidth, PartyCardHeight);
+
+            bool pickingItemTarget = _inventorySheet is { IsChoosingTarget: true };
+            string extraTip = "";
+            if (dimReason != null) extraTip += "\n" + dimReason;
+            if (overloaded) extraTip += "\n" + GameText.T("Overloaded");
+            if (dispCond != CombatCondition.None) extraTip += "\n" + GameText.Conditions(dispCond);
+            if (inCombatScreen && combatUnit != null)
+            {
+                string order = fled ? "Escaped" : combatUnit.Order?.Kind.ToString() ?? "No order";
+                string health = GameText.F($"HP {dispHp}/{dispMaxHp}");
+                string tail = combatCanTarget
+                    ? "\n" + GameText.T("Click to target")
+                    : CanCommand && combatUnit.Alive ? "\n" + GameText.T("Right-click for inventory") : "";
+                button.TooltipText = $"{member.Title}   {health}   SP {dispSp}/{dispMaxSp}\n{GameText.T(order)}{tail}{extraTip}";
+            }
+            else
+            {
+                bool canDropToPortrait = (_railDropItem != null && !selected) || _lootSheet is { IsChest: true };
+                button.TooltipText = (_pickingTalkTarget && id != 1
+                    ? member.Title + GameText.T(" · Click to talk")
+                    : pickingItemTarget ? member.Title + GameText.T(" · Click to use item")
+                    : _stoneFullScreen && canDropToPortrait ? member.Title + GameText.T(" · Select or drop items here")
+                    : _stoneFullScreen ? member.Title
+                    : member.Title + GameText.T(" · Select\nRight-click while exploring to open pack")) + extraTip;
+            }
+
+            bool talkGlow = (_pickingTalkTarget && id != 1) || pickingItemTarget || combatCanTarget;
+            var normalCard = MakePortraitCardStyle(
+                talkGlow ? new Color(0.24f, 0.21f, 0.12f, 0.78f)
+                    : selected ? new Color(0.24f, 0.20f, 0.11f, _stoneFullScreen ? 0.92f : 0.72f)
+                    : dimmed ? new Color(0.11f, 0.12f, 0.10f, 0.78f)
+                    : _stoneFullScreen ? new Color(0.19f, 0.20f, 0.17f, 0.90f)
+                    : new Color(0.06f, 0.065f, 0.075f, 0.45f),
+                talkGlow || selected ? StoneUi.Amber : dimmed ? new Color(0.36f, 0.37f, 0.32f, 0.75f)
+                    : overloaded ? new Color("#d87c5a") : new Color(0.68f, 0.61f, 0.45f, _stoneFullScreen ? 0.64f : 0.48f),
+                talkGlow || selected ? 2 : 1);
+            var hoverCard = MakePortraitCardStyle(
+                dimmed ? new Color(0.14f, 0.15f, 0.12f, 0.84f) : new Color(0.28f, 0.24f, 0.14f, 0.92f),
+                dimmed ? new Color(0.50f, 0.50f, 0.44f, 0.80f) : StoneUi.Amber, talkGlow || selected ? 2 : 1);
+            var pressedCard = MakePortraitCardStyle(
+                new Color(0.12f, 0.11f, 0.09f, 0.92f), StoneUi.Amber, 2);
+
+            button.AddThemeStyleboxOverride("normal", normalCard);
+            button.AddThemeStyleboxOverride("hover", hoverCard);
+            button.AddThemeStyleboxOverride("pressed", pressedCard);
+            button.AddThemeStyleboxOverride("disabled", normalCard);
+            button.AddThemeStyleboxOverride("focus", StoneUi.EmptyStyle);
+
+            button.Pressed += () =>
+            {
+                if (_pickingTalkTarget)
+                {
+                    if (id != 1) { _pickingTalkTarget = false; RefreshParty(); TalkTo(-id); }
+                    else Notify("Choose a companion to speak with.");
+                    return;
+                }
+                if (_railPick != null)
+                {
+                    _railPick(id);
+                    return;
+                }
+                if (Page != "" && _lootSheet == null) return;
+                SelectMember(id);
+                _lootSheet?.ReceiveWith(Journal.Vitals.InventoryFor(id));
+            };
+            button.GuiInput += ev =>
+            {
+                if (ev is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true })
+                {
+                    if (Page == "")
+                    {
+                        button.AcceptEvent();
+                        OpenMemberInventory(id);
+                    }
+                    else if (inCombatScreen && CanCommand && !_spellList && combatUnit is { Alive: true })
+                    {
+                        button.AcceptEvent();
+                        StopAutoBattle();
+                        OpenMemberInventory(id);
+                    }
+                }
+            };
+
+            // Tiny crisp nameplate along the top of the card (pixel-centered, clipped so it never touches portrait)
+            Put(button, new PortraitNameplate(member.Title, selected ? StoneUi.Amber : dimmed ? StoneUi.Muted : Paper) {
+                ClipContents = true,
+                MouseFilter = MouseFilterEnum.Ignore
+            }, 3, 2, PartyCardWidth - 6, 11);
+
+            // Larger vertical portrait (52x53 matching natural 32:34 ratio cleanly)
+            string portraitPath = deadInBattle ? CombatViewArt.Art + "Skull.png" : MemberPortrait(id, RestoredArtwork);
+            var portrait = Picture(button, portraitPath, 7, 14, 52, 53);
+            if (!deadInBattle && id == 1 && Classic2x && Journal.PortraitIndex(1) == 2)
+                portrait.Texture = ClassicPixels.Texture("house", "hero.png");
+            if (dimmed && !deadInBattle)
+                portrait.Modulate = new Color(0.46f, 0.46f, 0.44f, 0.85f);
+
+            if (dimReason is { Length: > 0 })
+            {
+                var badge = Put(button, new ColorRect { Color = new Color(0.08f, 0.09f, 0.07f, 0.86f), MouseFilter = MouseFilterEnum.Ignore }, 4, 49, PartyCardWidth - 8, 16);
+                var bl = Put(badge, new Label
+                {
+                    Text = dimReason,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    ClipText = true,
+                    MouseFilter = MouseFilterEnum.Ignore
+                }, 0, 0, PartyCardWidth - 8, 16);
+                bl.AddThemeFontSizeOverride("font_size", 9);
+                bl.AddThemeColorOverride("font_color", StoneUi.Amber);
+            }
+            else if (inCombatScreen && combatUnit is { Alive: true, Order: not null })
+            {
+                // Tiny crisp amber order badge at bottom-right of portrait during combat so ready fighters stand out!
+                string tag = combatUnit.Order.Kind switch
+                {
+                    CombatOrderKind.Attack => "ATK",
+                    CombatOrderKind.Cast => "MAG",
+                    CombatOrderKind.Move => "MOV",
+                    CombatOrderKind.Parry => "PAR",
+                    CombatOrderKind.Flee => "RUN",
+                    _ => ""
+                };
+                if (tag.Length > 0)
+                {
+                    var badge = Put(button, new ColorRect { Color = new Color(0.08f, 0.08f, 0.06f, 0.92f), MouseFilter = MouseFilterEnum.Ignore }, PartyCardWidth - 30, 55, 26, 12);
+                    var bl = Put(badge, new Label
+                    {
+                        Text = GameText.T(tag),
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        MouseFilter = MouseFilterEnum.Ignore
+                    }, 0, 0, 26, 12);
+                    bl.AddThemeFontSizeOverride("font_size", 8);
+                    bl.AddThemeColorOverride("font_color", StoneUi.Amber);
+                }
+            }
+
+            if (selected && _stoneFullScreen)
+            {
+                Put(_partyRail, new ActiveRailPointer { MouseFilter = MouseFilterEnum.Ignore }, PartyCardWidth + 1, cardY + 34, 7, 18);
+            }
+
+            // Thin crisp LP & SP bars right underneath portrait with mathematically centered outlined numbers!
+            Put(button, new SlimMeter(dispHp, dispMaxHp,
+                new Color("#241212"), new Color("#b83e35"), $"{dispHp}/{dispMaxHp}", dimmed: false) {
+                MouseFilter = MouseFilterEnum.Ignore
+            }, 3, 68, PartyCardWidth - 6, 9);
+            Put(button, new SlimMeter(dispSp, dispMaxSp,
+                new Color("#111b24"), new Color("#367ba6"), dispMaxSp > 0 ? $"{dispSp}/{dispMaxSp}" : "—", dimmed: dispMaxSp == 0) {
+                MouseFilter = MouseFilterEnum.Ignore
+            }, 3, 78, PartyCardWidth - 6, 9);
+
+            // Free-floating status effect icons stacked vertically along the right edge (OUTSIDE dark backdrop!)
+            var statuses = CollectMemberStatuses(dispCond, overloaded);
+            for (int s = 0; s < statuses.Count; s++)
+            {
+                int col = s / 4;
+                int srow = s % 4;
+                var badge = Put(_partyStatuses, new StatusBadge(statuses[s].Kind) {
+                    Name = $"Status_{id}_{statuses[s].Kind}",
+                    TooltipText = statuses[s].Tip,
+                    MouseFilter = MouseFilterEnum.Stop
+                }, col * 16, cardY + 14 + srow * 16, 14, 14);
+                _ = badge;
+            }
+        }
+    }
+
+    private static StyleBoxFlat MakePortraitCardStyle(Color bg, Color border, int borderW)
+    {
+        var key = (bg.ToRgba32(), border.ToRgba32(), borderW);
+        if (PortraitCardStyles.TryGetValue(key, out var cached)) return cached;
+        var sb = new StyleBoxFlat { BgColor = bg, BorderColor = border };
+        sb.SetBorderWidthAll(borderW);
+        sb.SetCornerRadiusAll(4);
+        PortraitCardStyles[key] = sb;
+        return sb;
+    }
+
+    private sealed partial class ActiveRailPointer : Control
+    {
+        public override void _Draw()
+        {
+            DrawColoredPolygon([new(0, 1), new(Size.X, Size.Y * 0.5f), new(0, Size.Y - 1)], StoneUi.Amber);
+            DrawPolyline([new(0, 1), new(Size.X, Size.Y * 0.5f), new(0, Size.Y - 1)], StoneUi.OuterRim, 1f);
+        }
+    }
+
+    private sealed partial class PortraitNameplate : Control
+    {
+        private readonly string _text;
+        private readonly Color _color;
+        public PortraitNameplate(string text, Color color) { _text = text; _color = color; }
+
+        public override void _Draw()
+        {
+            var font = ThemeDB.FallbackFont;
+            const int fontSize = 9;
+            float baseline = Size.Y * 0.5f + font.GetAscent(fontSize) * 0.34f;
+            DrawStringOutline(font, new Vector2(0, baseline), _text, HorizontalAlignment.Center, Size.X, fontSize, 2, new Color(0f, 0f, 0f, 0.90f));
+            DrawString(font, new Vector2(0, baseline), _text, HorizontalAlignment.Center, Size.X, fontSize, _color);
+        }
+    }
+
+    private sealed partial class SlimMeter : Control
+    {
+        private readonly int _value;
+        private readonly int _max;
+        private readonly Color _trackColor;
+        private readonly Color _fillColor;
+        private readonly string _text;
+        private readonly bool _dimmed;
+
+        public SlimMeter(int value, int max, Color trackColor, Color fillColor, string text, bool dimmed)
+        {
+            _value = value; _max = max; _trackColor = trackColor; _fillColor = fillColor; _text = text; _dimmed = dimmed;
+        }
+
+        public override void _Draw()
+        {
+            DrawRect(new Rect2(0, 0, Size.X, Size.Y), _trackColor);
+            if (_max > 0)
+            {
+                float fillW = Math.Clamp(Size.X * (_value / (float)_max), 0f, Size.X);
+                if (fillW > 0.5f)
+                    DrawRect(new Rect2(0, 0, fillW, Size.Y), _fillColor);
+            }
+            var font = ThemeDB.FallbackFont;
+            const int fontSize = 8;
+            float baseline = Size.Y * 0.5f + font.GetAscent(fontSize) * 0.37f;
+            var fg = _dimmed ? new Color(0.62f, 0.66f, 0.70f, 0.62f) : new Color(0.98f, 0.96f, 0.91f, 0.98f);
+            DrawStringOutline(font, new Vector2(0, baseline), _text, HorizontalAlignment.Center, Size.X, fontSize, 2, new Color(0f, 0f, 0f, 0.95f));
+            DrawString(font, new Vector2(0, baseline), _text, HorizontalAlignment.Center, Size.X, fontSize, fg);
+        }
+    }
+
+    private sealed partial class StatusBadge : Control
+    {
+        private readonly string _kind;
+        public StatusBadge(string kind) => _kind = kind;
+
+        public override void _Draw()
+        {
+            var (bg, fg) = _kind switch
+            {
+                "poison"     => (new Color(0.09f, 0.27f, 0.12f, 0.92f), new Color(0.46f, 0.93f, 0.44f)),
+                "confused"   => (new Color(0.25f, 0.10f, 0.33f, 0.92f), new Color(0.84f, 0.57f, 1.00f)),
+                "exhausted"  => (new Color(0.27f, 0.21f, 0.08f, 0.92f), new Color(0.96f, 0.83f, 0.45f)),
+                "overloaded" => (new Color(0.32f, 0.15f, 0.07f, 0.92f), new Color(0.96f, 0.60f, 0.36f)),
+                "blind"      => (new Color(0.17f, 0.18f, 0.21f, 0.92f), new Color(0.78f, 0.82f, 0.88f)),
+                "disease"    => (new Color(0.24f, 0.25f, 0.09f, 0.92f), new Color(0.80f, 0.88f, 0.38f)),
+                "sleep"      => (new Color(0.10f, 0.18f, 0.32f, 0.92f), new Color(0.54f, 0.78f, 1.00f)),
+                "petrified"  => (new Color(0.22f, 0.22f, 0.24f, 0.92f), new Color(0.78f, 0.78f, 0.80f)),
+                "dead"       => (new Color(0.28f, 0.07f, 0.07f, 0.94f), new Color(0.95f, 0.82f, 0.78f)),
+                "panic" or "fleeing" => (new Color(0.32f, 0.12f, 0.09f, 0.92f), new Color(1.00f, 0.66f, 0.32f)),
+                "lamed"      => (new Color(0.18f, 0.24f, 0.28f, 0.92f), new Color(0.60f, 0.86f, 0.96f)),
+                "drugged"    => (new Color(0.28f, 0.12f, 0.26f, 0.92f), new Color(0.96f, 0.56f, 0.86f)),
+                _            => (new Color(0.20f, 0.19f, 0.15f, 0.92f), new Color(0.92f, 0.85f, 0.68f)),
+            };
+
+            var center = Size * 0.5f;
+            float r = MathF.Min(Size.X, Size.Y) * 0.5f - 0.5f;
+            DrawCircle(center, r, bg);
+            DrawArc(center, r, 0, Mathf.Tau, 24, fg, 1.1f, true);
+
+            var font = ThemeDB.FallbackFont;
+            switch (_kind)
+            {
+                case "poison":
+                    DrawColoredPolygon([
+                        new(center.X, center.Y - 4f),
+                        new(center.X + 3.2f, center.Y + 1.2f),
+                        new(center.X, center.Y + 4.2f),
+                        new(center.X - 3.2f, center.Y + 1.2f)
+                    ], fg);
+                    break;
+                case "exhausted":
+                    DrawString(font, new Vector2(0, center.Y + 3f), "zZ", HorizontalAlignment.Center, Size.X, 7, fg);
+                    break;
+                case "overloaded":
+                    DrawColoredPolygon([
+                        new(center.X - 2.6f, center.Y - 1.5f),
+                        new(center.X + 2.6f, center.Y - 1.5f),
+                        new(center.X + 3.8f, center.Y + 3.6f),
+                        new(center.X - 3.8f, center.Y + 3.6f)
+                    ], fg);
+                    DrawArc(new Vector2(center.X, center.Y - 2f), 2f, Mathf.Pi, Mathf.Tau, 10, fg, 1.1f, true);
+                    break;
+                case "confused":
+                    DrawString(font, new Vector2(0, center.Y + 3.2f), "?", HorizontalAlignment.Center, Size.X, 9, fg);
+                    break;
+                case "blind":
+                    DrawArc(center, 3.3f, 0, Mathf.Tau, 12, fg, 1.0f, true);
+                    DrawLine(new Vector2(center.X - 3.6f, center.Y + 3.6f), new Vector2(center.X + 3.6f, center.Y - 3.6f), new Color(1f, 0.45f, 0.40f), 1.3f, true);
+                    break;
+                case "sleep":
+                    DrawCircle(center, 3.3f, fg);
+                    DrawCircle(center + new Vector2(1.8f, -1.2f), 2.8f, bg);
+                    break;
+                case "disease":
+                    DrawCircle(center + new Vector2(-1.8f, -1.6f), 1.6f, fg);
+                    DrawCircle(center + new Vector2(2.0f, 0.2f), 1.6f, fg);
+                    DrawCircle(center + new Vector2(-0.8f, 2.2f), 1.4f, fg);
+                    break;
+                case "dead":
+                    DrawString(font, new Vector2(0, center.Y + 3.2f), "†", HorizontalAlignment.Center, Size.X, 10, fg);
+                    break;
+                case "petrified":
+                    DrawRect(new Rect2(center.X - 3f, center.Y - 3f, 6f, 6f), fg);
+                    break;
+                case "lamed":
+                    // Distinct cracked-step / chain glyph for Lamed (Hinkend)
+                    DrawLine(new Vector2(center.X - 2.4f, center.Y - 3.6f), new Vector2(center.X - 0.6f, center.Y + 2.8f), fg, 1.4f, true);
+                    DrawLine(new Vector2(center.X - 0.6f, center.Y + 2.8f), new Vector2(center.X + 3.2f, center.Y + 2.8f), fg, 1.4f, true);
+                    DrawLine(new Vector2(center.X - 3.0f, center.Y + 0.6f), new Vector2(center.X + 2.6f, center.Y - 1.8f), new Color(1f, 0.56f, 0.36f), 1.2f, true);
+                    break;
+                case "panic":
+                case "fleeing":
+                    DrawString(font, new Vector2(0, center.Y + 3.2f), "»", HorizontalAlignment.Center, Size.X, 10, fg);
+                    break;
+                case "drugged":
+                    DrawArc(center, 3.0f, 0.4f, Mathf.Tau - 0.8f, 14, fg, 1.2f, true);
+                    DrawCircle(center, 1.1f, fg);
+                    break;
+                case "aging":
+                    DrawLine(new Vector2(center.X - 2.6f, center.Y - 3.2f), new Vector2(center.X + 2.6f, center.Y - 3.2f), fg, 1.1f, true);
+                    DrawLine(new Vector2(center.X - 2.6f, center.Y + 3.2f), new Vector2(center.X + 2.6f, center.Y + 3.2f), fg, 1.1f, true);
+                    DrawLine(new Vector2(center.X - 2.2f, center.Y - 3.0f), new Vector2(center.X + 2.2f, center.Y + 3.0f), fg, 1.0f, true);
+                    DrawLine(new Vector2(center.X + 2.2f, center.Y - 3.0f), new Vector2(center.X - 2.2f, center.Y + 3.0f), fg, 1.0f, true);
+                    break;
+                default:
+                    DrawString(font, new Vector2(0, center.Y + 3.2f), "!", HorizontalAlignment.Center, Size.X, 9, fg);
+                    break;
+            }
+        }
+    }
+
+    internal string MemberPortrait(int id, bool redrawn) => Journal.MemberPortrait(id, redrawn);
+
+    private void OpenParty()
+    {
+        var (stage, w, h, hover) = BeginStoneOverlay(
+            "party",
+            "Travelling companions",
+            Items.Title(WorldAtlas.Find(MapId)?.Name ?? ""),
+            onRailPick: id => SelectMember(id),
+            activeRailId: SelectedMemberId,
+            onResize: OpenParty);
+
+        const int pad = 10;
+        int pw = w - pad * 2, ph = h - pad * 2;
+        var panel = StoneUi.Panel(stage, pad, pad, pw, ph, inset: false, brass: true);
+        StoneUi.Heading(panel, "Travelling companions", 20, 14, pw - 40, 26, 14, StoneUi.Amber);
+        StoneUi.Rule(panel, 20, 48, pw - 40);
+
+        int cardGap = 12;
+        int cardW = (pw - 40 - cardGap) / 2;
+        int cardH = Math.Clamp((ph - 134 - cardGap * 2) / 3, 96, 118);
+
+        for (int i = 0; i < Journal.Party.Members.Count; i++)
+        {
+            int id = Journal.Party.Members[i];
+            int cx = 20 + (i % 2) * (cardW + cardGap);
+            int cy = 60 + (i / 2) * (cardH + cardGap);
+            var p = Journal.Party.Describe(id);
+            var card = StoneUi.Well(panel, cx, cy, cardW, cardH);
+            if (id == SelectedMemberId) card.AmberGlow = true;
+
+            int pSize = Math.Min(cardH - 22, 74);
+            Picture(card, MemberPortrait(id, RestoredArtwork), 10, (cardH - pSize) / 2, (int)(pSize * 0.85f), pSize);
+            int tx = (int)(pSize * 0.85f) + 22;
+            int tw = cardW - tx - (id != 1 ? 94 : 14);
+            StoneUi.Heading(card, p.Title, tx, 10, tw, 22, 14, StoneUi.Amber, translate: false);
+            StoneUi.Body(card, GameText.F($"{GameText.T(p.Vocation)} · Level {Journal.Vitals.Level(id)}"), tx, 36, tw, 20, 13, StoneUi.Ivory, wrap: false, translate: false);
+            var vitals = Journal.Vitals.Current(id);
+            int maxHp = Journal.Vitals.MaxHp(id), maxSp = Journal.Vitals.MaxSp(id);
+            StoneUi.Body(card, GameText.F($"HP {Math.Min(vitals.Hp, maxHp)}/{maxHp}    SP {Math.Min(vitals.Sp, maxSp)}/{maxSp}"), tx, 60, tw, 20, 12, StoneUi.Muted, wrap: false, translate: false);
+            if (vitals is { BattleExperience: > 0 })
+                StoneUi.Body(card, GameText.F($"Battle XP  {vitals.BattleExperience}"), tx, 80, tw, 18, 11, StoneUi.Sage, wrap: false, translate: false);
+            if (id != 1)
+                StoneUi.BarButton(card, "Talk", cardW - 86, (cardH - 34) / 2, 74, 34, () => TalkTo(-id), accent: true);
+        }
+
+        StoneUi.ActionTile(panel, pw - 98, ph - 64, 82, 52, StoneUi.UiIcon("exit"),
+            "Return", ReturnFromMenuPage, hover, name: "Leave", shortcut: "Esc");
+    }
+
+    private void MembershipChoice()
+    {
+        AcknowledgeReply();
+        int id = -_speaker;
+        bool member = Journal.Party.Contains(id);
+        Dialogue.Reply reply;
+        if (member && WorldAtlas.Find(MapId)?.World != "Lyramion")
+            reply = new("Your companion cannot return home from this moon.", [], () => { });
+        else reply = _dialogue.Resolve(Journal, _speaker, member ? "LeaveParty" : "JoinParty");
+        PresentReply("party-reply", reply, "Continue", () => { AcknowledgeReply(); ClosePage(); });
+    }
+
+    private void UpdateCompanionLocation(int id, bool wasMember)
+    {
+        bool member = Journal.Party.Contains(id);
+        if (member == wasMember) return;
+        if (member)
+        {
+            var actor = WorldAtlas.Map(MapId).Characters.FirstOrDefault(c => c.Type == "PartyMember" && !c.Popup && c.ActorId == id);
+            if (actor != null) Journal.Events.SetCharacterBit((MapId - 1) * 32 + actor.Slot - 1, true);
+        }
+        else Journal.Events.SetCharacterBit(PartyRoster.Get(id).HomeBit, false);
+        RefreshParty();
+    }
+
+    private void OpenTalkPick(FieldAction[] nearbyTalk, Action? onCancel = null)
+    {
+        BeginOverlay("talk-pick");
+        _pickingTalkTarget = true;
+        var veil = _veil!;
+        veil.OffsetLeft = PartyOverlayMargin;
+        var panel = StoneUi.Panel(_overlay!, 230, 185, 500, 216, inset: false, brass: true);
+        StoneUi.Heading(panel, "Talk", 22, 16, 456, 26, 14, StoneUi.Amber);
+        StoneUi.Rule(panel, 22, 48, 456);
+        StoneUi.Body(panel, "Click a companion portrait on the left to talk or transfer gold & rations.", 22, 60, 456, 54, 13, StoneUi.Ivory);
+        int y = 126;
+        if (nearbyTalk.Length == 1)
+        {
+            StoneUi.BarButton(panel, nearbyTalk[0].Label, 22, y, 220, 36, () => { _pickingTalkTarget = false; RefreshParty(); ClosePage(); nearbyTalk[0].Apply(); }, name: "TalkWorldAction", accent: true);
+        }
+        else if (nearbyTalk.Length > 1)
+        {
+            StoneUi.BarButton(panel, "Speak to person ahead", 22, y, 240, 36, () => { _pickingTalkTarget = false; RefreshParty(); ClosePage(); OpenFacingContext(); }, name: "TalkWorldAction", accent: true);
+        }
+        void CancelTalkPick()
+        {
+            _pickingTalkTarget = false;
+            RefreshParty();
+            if (onCancel != null) onCancel();
+            else ClosePage();
+        }
+        _subEscape = () => { CancelTalkPick(); return true; };
+        StoneUi.BarButton(panel, "Cancel   Esc", 324, 162, 154, 36, CancelTalkPick, name: "TalkPickCancel");
+        RefreshParty();
+    }
+}
+
+internal partial class PartyPortraitButton : Button
+{
+    internal Func<bool>? CanDropStock;
+    internal Action<int>? DropStock;
+    internal Func<bool>? CanDropItem;
+    internal Action<string>? DropItem;
+
+    private static bool TryParseStockSlot(Variant data, out int index)
+    {
+        index = -1;
+        if (data.VariantType == Variant.Type.String)
+        {
+            string s = data.AsString();
+            return s.StartsWith("Stock", StringComparison.Ordinal) && int.TryParse(s[5..], out index) && index >= 0;
+        }
+        if (data.VariantType == Variant.Type.Int)
+        {
+            index = data.AsInt32();
+            return index >= 0;
+        }
+        return false;
+    }
+
+    private static bool TryParsePackItem(Variant data, out string key)
+    {
+        key = "";
+        if (data.VariantType != Variant.Type.String) return false;
+        string s = data.AsString();
+        if (s.StartsWith("Bag", StringComparison.Ordinal) || s.StartsWith("Worn", StringComparison.Ordinal))
+        {
+            key = s;
+            return true;
+        }
+        return false;
+    }
+
+    public override bool _CanDropData(Vector2 atPosition, Variant data) =>
+        (CanDropStock?.Invoke() == true && TryParseStockSlot(data, out _)) ||
+        (CanDropItem?.Invoke() == true && TryParsePackItem(data, out _));
+
+    public override void _DropData(Vector2 atPosition, Variant data)
+    {
+        if (CanDropStock?.Invoke() == true && TryParseStockSlot(data, out int index))
+            DropStock?.Invoke(index);
+        else if (CanDropItem?.Invoke() == true && TryParsePackItem(data, out string key))
+            DropItem?.Invoke(key);
+    }
+}

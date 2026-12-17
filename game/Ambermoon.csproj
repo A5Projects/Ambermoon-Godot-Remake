@@ -1,0 +1,16 @@
+<Project Sdk="Godot.NET.Sdk/4.7.2">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <Nullable>enable</Nullable>
+    <NuGetAudit>false</NuGetAudit>
+    <RootNamespace>AmbermoonPort</RootNamespace>
+    <ExcludeChecks Condition="'$(ExcludeChecks)' == ''">false</ExcludeChecks>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(ExcludeChecks)' == 'true'">
+    <DefineConstants>$(DefineConstants);RELEASE_PACKAGE</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(ExcludeChecks)' == 'true'">
+    <Compile Remove="*Check.cs" />
+  </ItemGroup>
+</Project>

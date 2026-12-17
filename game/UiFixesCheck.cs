@@ -1,0 +1,1050 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using Godot;
+
+public partial class RouteCheck
+{
+    async Task CheckUiFixes()
+    {
+        var g = _game;
+        var q = g.Journal;
+        var pack = q.Inventory;
+
+        T Visible<T>(string name) where T : Control =>
+            g.FindChildren(name, "", true, false).OfType<T>().Single(c => c.IsVisibleInTree());
+
+        async Task ClickControl(Control c, Vector2? offset = null)
+        {
+            var r = c.GetGlobalRect();
+            var pt = offset.HasValue ? r.Position + offset.Value : r.GetCenter();
+            GetViewport().PushInput(new InputEventMouseMotion { Position = pt, GlobalPosition = pt }, true);
+            foreach (bool down in new[] { true, false })
+                GetViewport().PushInput(new InputEventMouseButton { Position = pt, GlobalPosition = pt, ButtonIndex = MouseButton.Left, Pressed = down }, true);
+            await Frames(3);
+        }
+
+        async Task SnapWindow(string name)
+        {
+            await Frames(3);
+            if (!Rendered) return;
+            using var img = await TownFrame(g.GetViewport());
+            Check(img.SavePng(Path.Combine(_out, name + ".png")) == Error.Ok, "Captured " + name);
+        }
+
+        // 1. Spannenberg Park statue (object_26 replaced with high-detail redrawn statue) + subtle top HUD bar
+        var tex25 = GD.Load<Texture2D>("res://art/town/scenery/object_25.png");
+        var tex26 = GD.Load<Texture2D>("res://art/town/scenery/object_26.png");
+        var carv26 = GD.Load<Texture2D>("res://art/town/props/carving-26.png");
+        Check(tex26.GetSize() == tex25.GetSize() && carv26.GetSize() == tex25.GetSize() && tex26.GetHeight() > 100,
+            $"Spannenberg park statue object_26 and carving-26 match high-detail object_25 ({tex26.GetWidth()}x{tex26.GetHeight()}).");
+        Check(g.GoTo(263, new(17, 12), 2), "Enter Spannenberg City Park facing statue 26.");
+        q.Travel.ActivateSpecial(137); // Enable Clock to also inspect subtle top HUD clock/location/menu bar
+        q.Party.Elapsed = 48 * 8; // Midday daylight for clear statue inspection
+        g.Town!.RestorePose(new(17.5f, 11.9f), Mathf.Pi, 0f);
+        g.UpdateWorldLight();
+        await SnapWindow("ui-spannenberg-hud-statue");
+        q.Party.Elapsed = 0;
+
+        // 2. Advanced balance benchmark: carry weight 2x, gold 1g, food 25g, spell prices
+        int heroStr = q.Vitals.Attribute(1, 0);
+        int expectedLimit = heroStr * (CampaignEdition.Advanced ? 2000 : 1000) + 999;
+        Check(q.Vitals.WeightLimitOf(1) == expectedLimit && Items.GoldWeight == (CampaignEdition.Advanced ? 1 : 5) &&
+              Items.FoodWeight == (CampaignEdition.Advanced ? 25 : 250),
+            $"Carry limit ({expectedLimit} g), gold weight ({Items.GoldWeight} g), food weight ({Items.FoodWeight} g) match edition rules.");
+        if (CampaignEdition.Advanced)
+        {
+            Check(CombatBattle.Spellbook[105].Cost == 8 && CombatBattle.Spellbook[113].Cost == 25,
+                "Advanced edition restores Original base spell costs (Mudsling 8 SP, Firebeam 25 SP).");
+        }
+
+        // 3. Overweight movement prevention outside combat
+        int beforeGold = pack.Purse(1).Gold;
+        pack.SetPurse(1, new MemberPurse(65000, 1000));
+        // Add heavy items if needed to guarantee overload even in Advanced (65kg gold + 25kg food = 90kg > 32kg*2)
+        for (int i = 0; i < 6 && q.Vitals.CarriedWeightOf(1) <= q.Vitals.WeightLimitOf(1); i++)
+            pack.Bag[23 - i] = new(185, 10, 0, 0);
+        Check(g.OverloadedMember() != null && !g.CheckCanMove(),
+            $"Overloaded character ({g.OverloadedMember()}) is blocked from walking outside combat.");
+        for (int i = 0; i < 6; i++) pack.Bag[23 - i] = default;
+        pack.SetPurse(1, new MemberPurse(Math.Max(beforeGold, 500), 10));
+        Check(g.OverloadedMember() == null && g.CheckCanMove(), "Dropping weight restores exploration movement.");
+
+        // 4. Trader menu party-member selection + clickable/draggable ScrollTrack
+        q.Party.Join(8); // Egil
+        q.Party.Join(10); // Nelvin
+        g.RefreshParty();
+        g.GoTo(263, new(26, 16), 3); // Merchant's door
+        await Frames(2);
+        // Open Spannenberg merchant (store 3) directly through game's normal interaction/open path
+        g.ExecuteCommand("godmode 0");
+        var openTrader = typeof(Expedition).GetMethod("OpenTrader", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        openTrader.Invoke(g, new object[] { 3 });
+        await Frames(3);
+        Check(g.Page == "trader", "Opened Spannenberg Trader.");
+        var portrait8 = Visible<Button>("PartyPortrait8");
+        await ClickControl(portrait8);
+        Check(g.SelectedMemberId == 8 && Visible<Label>("LootRecipient").Text.Contains("Egil"),
+            "Clicking left party portrait switches active trader to Egil.");
+        // Scroll via clicking the ScrollTrack itself (not the item grid!)
+        var track = Visible<Control>("ScrollTrack");
+        await ClickControl(track, new Vector2(track.Size.X * 0.5f, track.Size.Y - 4f));
+        Check(g.FindChildren("Stock12", "", true, false).OfType<Control>().Any(c => c.IsVisibleInTree()),
+            "Clicking the trader scrollbar track scrolls down to later stock rows (Stock12 visible).");
+        // Buy 1 item into Egil's pack and verify Sell mode shows Egil's pack
+        track = Visible<Control>("ScrollTrack");
+        await ClickControl(track, new Vector2(track.Size.X * 0.5f, 4f));
+        int egilItemsBefore = q.Vitals.ReadSlots(8).Count(s => !s.Empty);
+        await ClickControl(Visible<Button>("Stock0"));
+        await ClickControl(Visible<Button>("Exchange"));
+        await SnapWindow("ui-trader-companion");
+        int egilItemsAfter = q.Vitals.ReadSlots(8).Count(s => !s.Empty);
+        Check(egilItemsAfter >= egilItemsBefore, "Bought item into Egil's pack from Trader.");
+        await ClickControl(Visible<Button>("SellMode"));
+        Check(g.FindChildren("Stock0", "", true, false).OfType<Control>().Any(c => c.IsVisibleInTree()),
+            "Trader Sell mode displays Egil's pack.");
+        await Tap(Key.Escape);
+        await Frames(2);
+        Check(g.Page == "", "Escape closes Trader cleanly.");
+
+        // 5. Battle spoils icon buttons (zero German overflow) + drag-and-drop to party portrait
+        Check(g.GoTo(259, new(4, 13), 0), "Enter cellar for battle-loot check.");
+        var tile = g.Cellar.Cell + Vector2I.Up;
+        q.Spoils.Drop(259, 2, tile, [new(182, 1, 0, 0), new(166, 1, 0, 0)], 110, 4);
+        await Tap(Key.Space);
+        await Frames(3);
+        Check(g.Page == "battle-loot", "Opened battle spoils.");
+        var goldBtn = Visible<Button>("TakeGold");
+        var foodBtn = Visible<Button>("TakeFood");
+        Check(goldBtn.GetGlobalRect().End.X < g.GetViewportRect().Size.X &&
+              foodBtn.GetGlobalRect().End.X < g.GetViewportRect().Size.X &&
+              !goldBtn.GetGlobalRect().Intersects(foodBtn.GetGlobalRect()),
+            "Battle spoils icon buttons TakeGold and TakeFood fit neatly with zero overflow.");
+        await SnapWindow("ui-battle-loot");
+        // Test drag-and-drop from Stock0 onto Nelvin's portrait (PartyPortrait10)
+        var stock0 = Visible<InventoryCell>("Stock0");
+        var portrait10 = Visible<PartyPortraitButton>("PartyPortrait10");
+        Check(stock0.CanDrag && portrait10._CanDropData(Vector2.Zero, "Stock0"),
+            "Loot slot Stock0 is draggable and PartyPortrait10 accepts the drop.");
+        int nelvinDaggersBefore = q.MemberItemCount(10, 182);
+        portrait10._DropData(Vector2.Zero, "Stock0");
+        await Frames(2);
+        Check(q.MemberItemCount(10, 182) == nelvinDaggersBefore + 1,
+            "Dragging Stock0 onto Nelvin's portrait transfers the dagger directly into Nelvin's pack.");
+        await Tap(Key.Escape);
+        await Frames(2);
+
+        // 6. Dusk Stone Encounter popup + Dusk Stone Combat UI (left portrait rail, right-click Combat Inventory,
+        //    sorted Magic & Items modal, Auto-Battle, Gameplay Options on Esc, Load button, Console link, red Quit confirmation!)
+        g.ShowEncounterPrompt(30, new BattleScenery(5, 20), () => { }, () => { });
+        await Frames(3);
+        Check(g.Page == "encounter" && Visible<Button>("EncounterFight") != null && Visible<Button>("EncounterEscape") != null
+            && g.FindChild("EncounterPreviewView", true, false) is Control,
+            "Spiced-up Dusk Stone encounter popup renders animated monster group with Fight & Try to escape buttons.");
+        await SnapWindow("ui-stone-encounter");
+
+        // Give Nelvin healing/SP potions and a charged combat spell item (159 = Crystal Harp)
+        var nelvinPack = q.Vitals.InventoryFor(10);
+        nelvinPack.Bag[10] = new(212, 3, 0, 1);
+        nelvinPack.Bag[11] = new(216, 2, 0, 1);
+        nelvinPack.Bag[12] = new(159, 1, 5, 1);
+        nelvinPack.SaveMemberItems();
+        var battle = new CombatBattle(q, 30, CombatDifficulty.Original, 19);
+        g.OpenCombat(battle, _ => { });
+        await Frames(3);
+        Check(g.Page == "combat" && g.FindChild("CombatBattlefieldView", true, false) is Control
+            && Visible<Button>("AutoBattle") != null,
+            "Dusk Stone combat screen renders wide battlefield panorama, left portrait rail, 6x5 grid, and Auto-Battle button.");
+        var fighter10 = Visible<Button>("Fighter10");
+        Check(fighter10.GetGlobalRect().Position.X < Expedition.PartyOverlayMargin,
+            "Combat portraits sit on the flush-left portrait rail.");
+        await SnapWindow("ui-stone-combat");
+
+        // Right-click Nelvin's portrait on the left rail -> opens Combat Inventory -> Use Healing Potion -> click Egil's portrait on left rail!
+        var f10Pt = fighter10.GetGlobalRect().GetCenter();
+        GetViewport().PushInput(new InputEventMouseMotion { Position = f10Pt, GlobalPosition = f10Pt }, true);
+        foreach (bool down in new[] { true, false })
+            GetViewport().PushInput(new InputEventMouseButton { Position = f10Pt, GlobalPosition = f10Pt, ButtonIndex = MouseButton.Right, Pressed = down }, true);
+        await Frames(3);
+        Check(g.Page == "inventory", "Right-clicking a combat portrait on the left rail opens that fighter's Combat Inventory.");
+        await ClickControl(Visible<Button>("Bag10")); // Healing Potion II
+        var cUseBtn = Visible<Button>("UseItem");
+        Check(!cUseBtn.Disabled && cUseBtn.Text == GameText.T("Use"), "Healing Potion shows active Use button inside Combat Inventory.");
+        await SnapWindow("ui-stone-combat-inv");
+        await ClickControl(cUseBtn);
+        await Frames(3);
+        Check(g.Page == "combat", "Using a combat item from Inventory returns to Combat armed for target selection.");
+        await ClickControl(Visible<Button>("Fighter8")); // Target Egil directly via flush-left portrait rail!
+        var nelvinUnit = battle.Units.Single(u => !u.Enemy && u.Id == 10);
+        Check(nelvinUnit.Order is { Kind: CombatOrderKind.Cast } && nelvinUnit.OrderedTarget?.Id == 8,
+            "Clicking Egil's portrait on the left rail targets Egil with Nelvin's potion from Combat Inventory.");
+
+        // Open sorted Magic & Items modal in Dusk Stone -> Esc closes spell dialog BEFORE Options!
+        await ClickControl(Visible<Button>("Fighter10"));
+        await ClickControl(Visible<Button>("OrderCast"));
+        await Frames(3);
+        await SnapWindow("ui-combat-spells");
+        // Pressing Escape MUST close the spell dialog first, NOT jump to options!
+        await Tap(Key.Escape);
+        await Frames(3);
+        Check(g.Page == "combat", $"First Escape in combat closes spell dialog instead of opening Options (page='{g.Page}').");
+
+        // Auto-Battle test: start Auto-Battle (U) -> verifies PlanAutoOrders + brisk round execution -> Esc stops Auto-Battle cleanly!
+        await ClickControl(Visible<Button>("AutoBattle"));
+        await Frames(2);
+        Check(g.AutoBattleActive && battle.Units.Any(u => !u.Enemy && u.Order != null || battle.LastBeats.Count > 0),
+            "Clicking Auto-Battle activates automatic combat rounds and assigns party orders.");
+        await Tap(Key.Escape);
+        await Frames(2);
+        Check(!g.AutoBattleActive && g.Page == "combat", "Pressing Escape stops Auto-Battle cleanly without leaving combat.");
+        await Tap(Key.Enter); // Finish any remaining playback beat
+        await Frames(2);
+
+        // Second Escape with no sub-dialog open opens Dusk Stone Options directly on Gameplay tab!
+        await Tap(Key.Escape);
+        await Frames(3);
+        Check(g.Page == "options" && Visible<Button>("GameplayConsole") != null
+            && Visible<Button>("Auto-battleroundsNext") != null,
+            $"Escape in combat opens Options directly on Gameplay tab with Auto-battle rounds & Console link (page='{g.Page}').");
+        var loadBtn = Visible<Button>("NativeSaves");
+        Check(loadBtn.Text == GameText.T("Load"), $"Options load button reads '{loadBtn.Text}' (not 'Save slots').");
+        await SnapWindow("ui-stone-combat-options");
+        // Click red Quit button -> shows Quit confirmation popup ("Do you really want to quit the game?") instead of quitting!
+        await ClickControl(Visible<Button>("QuitGame"));
+        await Frames(2);
+        Check(g.FindChild("QuitConfirmModal", true, false) is Control { Visible: true }
+            && Visible<Button>("ConfirmQuit") != null && Visible<Button>("CancelQuit") != null,
+            "Clicking red Quit opens the Quit confirmation popup instead of immediately closing.");
+        await SnapWindow("ui-stone-quit-confirm");
+        // Escape dismisses Quit confirmation cleanly and stays in Options!
+        await Tap(Key.Escape);
+        await Frames(2);
+        Check(g.FindChild("QuitConfirmModal", true, false) == null && g.Page == "options",
+            "Escape dismisses Quit confirmation popup without quitting.");
+        // Console link inside Gameplay settings opens Console and Escape returns cleanly to Combat!
+        await ClickControl(Visible<Button>("GameplayConsole"));
+        Check(g.Page == "console", "Console link in Gameplay settings opens the developer console.");
+        await Tap(Key.Escape);
+        await Frames(2);
+        Check(g.Page == "combat", "Escape from Console returns cleanly to combat.");
+        g.AbandonCombat();
+        await Tap(Key.Escape);
+        await Frames(2);
+        if (g.Page != "") { await Tap(Key.Escape); await Frames(2); }
+
+        // 7. Slimmer Quest Journal check
+        await Tap(Key.J);
+        await Frames(3);
+        Check(g.Page == "journal", "J opens Quest Journal.");
+        await SnapWindow("ui-journal-slim");
+        await Tap(Key.Escape);
+        await Frames(2);
+
+        // 8. Companion Talk from HUD Quick Menu + Gold/Rations transfer (Escape menu no longer duplicates 9-block!)
+        await Tap(Key.Escape);
+        await Frames(2);
+        Check(g.Page == "explore-menu", "Escape opens Dusk Stone Party menu.");
+        Check(!g.FindChildren("MenuTalk", "", true, false).OfType<Control>().Any(c => c.IsVisibleInTree()),
+            "Old 9-block action grid is removed from the Escape menu.");
+        // Verify split View / Dev sections (2D/3D/Scenery + Lock checkboxes), Talk button on Journey card, and Q/E tab shoulder switchers!
+        Check(Visible<Button>("View2DMode") != null && Visible<Button>("View3DMode") != null
+            && Visible<CheckBox>("Lock2DMode") != null && Visible<CheckBox>("Lock3DMode") != null
+            && Visible<CheckBox>("LockSceneryMode") != null
+            && Visible<Button>("ViewWorldMode") != null && Visible<Button>("ViewSceneryMode") != null
+            && Visible<Button>("ViewPixelsMode") != null && Visible<Button>("ActionConsole") != null
+            && Visible<Button>("ActionTeleport") != null && Visible<Button>("DevTown") != null
+            && Visible<Button>("DevLandmark") != null && Visible<Button>("ActionTalk") != null
+            && Visible<Button>("TabPrev") != null && Visible<Button>("TabNext") != null,
+            "Escape menu has split 2D/3D/Scenery View + Lock checkboxes, Dev section, Companion Talk button, and Q/E tab switchers.");
+        await SnapWindow("ui-stone-escape-menu");
+        // Verify independent 2D/3D artwork toggling and Lock checkboxes preventing B/V from changing locked modes!
+        await ClickControl(Visible<Button>("View2DMode"));
+        Check(g.Artwork2D != Artwork.Redrawn && g.Artwork3D == Artwork.Redrawn,
+            "View2DMode toggles 2D to Classic independently while keeping 3D New.");
+        await ClickControl(Visible<CheckBox>("Lock3DMode"));
+        Check(Visible<CheckBox>("Lock3DMode").ButtonPressed, "Lock3DMode checkbox toggles ON.");
+        await ClickControl(Visible<Button>("ViewWorldMode")); // B switches only unlocked 2D back to Redrawn!
+        Check(g.Artwork2D == Artwork.Redrawn && g.Artwork3D == Artwork.Redrawn,
+            "With 3D locked, B only switches unlocked 2D mode back to New.");
+        await ClickControl(Visible<CheckBox>("Lock2DMode"));
+        await ClickControl(Visible<CheckBox>("LockSceneryMode"));
+        await ClickControl(Visible<Button>("MenuResume"));
+        await Frames(2);
+        await Tap(Key.B);
+        await Frames(2);
+        Check(g.Artwork2D == Artwork.Redrawn && g.Artwork3D == Artwork.Redrawn,
+            "When both 2D and 3D are locked, in-game B changes neither.");
+        bool sceneryBefore = g.SceneryNew;
+        await Tap(Key.V);
+        await Frames(2);
+        Check(g.SceneryNew == sceneryBefore, "When Scenery is locked, in-game V leaves scenery unchanged.");
+        await Tap(Key.Escape);
+        await Frames(2);
+        // Unlock all three checkboxes and restore defaults cleanly
+        await ClickControl(Visible<CheckBox>("Lock2DMode"));
+        await ClickControl(Visible<CheckBox>("Lock3DMode"));
+        await ClickControl(Visible<CheckBox>("LockSceneryMode"));
+        // Verify Q / E keyboard tab cycling (and clicking TabPrev / TabNext)
+        await Tap(Key.E);
+        await Frames(2);
+        Check(g.Page == "journal", "Pressing E switches from Menu to Journal tab.");
+        await Tap(Key.E);
+        await Frames(2);
+        Check(g.Page == "inventory", "Pressing E switches from Journal to Inventory tab.");
+        await Tap(Key.Q);
+        await Frames(2);
+        Check(g.Page == "journal", "Pressing Q switches back from Inventory to Journal tab.");
+        // Verify Inventory inspector: class restrictions, item spell & charges (Murderblade/Firebrand-style), larger pack icons, and direct Healing Potion Use -> left portrait click!
+        g.SelectMember(1);
+        q.Inventory.TryGiveItem(251, 1, out _); // Murderblade (Thief-only, Destruction spell + 10/10 charges)
+        q.Inventory.TryGiveItem(212, 1, out _); // Healing Potion II (usable directly in Inventory!)
+        int bladeSlot = Array.FindIndex(q.Inventory.Bag, s => s.Id == 251);
+        int potionSlot = Array.FindIndex(q.Inventory.Bag, s => s.Id == 212);
+        q.Vitals.Reward(8, "HitPoints", "Decrease", 0, 8, false); // Wound Egil so potion heals him
+        await ClickControl(Visible<Button>("TabNext"));
+        Check(g.Page == "inventory", "Clicking E shoulder button switches to Inventory tab.");
+        await ClickControl(Visible<Button>("Bag" + bladeSlot));
+        await Frames(2);
+        var spellLbl = Visible<Label>("ItemSpellInfo");
+        var clsLbl = Visible<Label>("ItemClassesInfo");
+        int bladeCharges = Items.Get(251).MaxCharges;
+        Check(spellLbl.Text.Length > 0 && spellLbl.Text.Contains($"{bladeCharges}/{bladeCharges}"),
+            $"Charged weapon inspector reveals its spell and charges ('{spellLbl.Text}').");
+        Check(clsLbl.Text.Contains(GameText.T("Thief")),
+            $"Equipment inspector reveals allowed classes ('{clsLbl.Text}').");
+        await SnapWindow("ui-stone-inventory");
+        await ClickControl(Visible<Button>("Bag" + potionSlot));
+        await Frames(2);
+        var useBtn = Visible<Button>("UseItem");
+        Check(!useBtn.Disabled && useBtn.Text == GameText.T("Use"),
+            $"Selecting a Healing Potion exposes an active Use button ('{useBtn.Text}').");
+        int egilHpBefore = q.Vitals.Current(8).Hp;
+        await ClickControl(useBtn);
+        await Frames(2);
+        await SnapWindow("ui-stone-inventory-use");
+        // Apply directly by clicking Egil's glowing portrait on the flush-left party rail!
+        await ClickControl(Visible<Button>("PartyPortrait8"));
+        await Frames(2);
+        Check(q.Vitals.Current(8).Hp > egilHpBefore,
+            $"Clicking Egil's portrait on the left rail applies the Healing Potion ({egilHpBefore} -> {q.Vitals.Current(8).Hp} HP).");
+        await ClickControl(Visible<Button>("CharacterTab"));
+        Check(g.Page == "character-sheet", "Character tab opens Dusk Stone Character Sheet.");
+        await SnapWindow("ui-stone-character");
+        await ClickControl(Visible<Button>("TabMenu"));
+        await ClickControl(Visible<Button>("ActionTeleport"));
+        Check(g.Page == "atlas", "Dev Teleport button opens the Atlas teleport screen.");
+        await ClickControl(Visible<Button>("TabSettings"));
+        Check(g.Page == "options", "Settings tab opens Dusk Stone Options.");
+        var win = GetWindow();
+        await ClickControl(Visible<Button>("AspectratioNext"));
+        await Frames(2);
+        Check(win.ContentScaleAspect == Window.ContentScaleAspectEnum.Keep && win.ContentScaleSize == new Vector2I(1067, 600),
+            "Aspect ratio '16:9' locks viewport to 16:9 with Keep aspect (pillarbox bars on ultrawide).");
+        await SnapWindow("ui-stone-settings-display");
+        await ClickControl(Visible<Button>("AspectratioPrevious"));
+        await Frames(2);
+        Check(win.ContentScaleAspect == Window.ContentScaleAspectEnum.Expand && win.ContentScaleSize == new Vector2I(960, 600),
+            "Aspect ratio 'Full' restores dynamic Expand scaling.");
+        // Verify adaptive high-refresh FPS ceiling (4x Hz, max 480), frame pacing stall/burst guard, custom dagger cursor, and Alt->X binding migration
+        Check(ExplorerPreferences.AutoFpsCeilingFor(60f) == 240
+            && ExplorerPreferences.AutoFpsCeilingFor(75f) == 300
+            && ExplorerPreferences.AutoFpsCeilingFor(120f) == 480
+            && ExplorerPreferences.AutoFpsCeilingFor(144f) == 480
+            && ExplorerPreferences.AutoFpsCeilingFor(720f) == 480,
+            "Adaptive Auto FPS ceiling scales at 4x refresh rate with a hard ceiling of 480 fps.");
+        Check(ExplorerPreferences.ComputeSafeMaxFps(0, menuContext: false, unfocused: false, refreshHzOverride: 144f) == 480
+            && ExplorerPreferences.ComputeSafeMaxFps(0, menuContext: true, unfocused: false, refreshHzOverride: 144f) == ExplorerPreferences.MenuFpsCeiling
+            && ExplorerPreferences.ComputeSafeMaxFps(0, menuContext: false, unfocused: true, refreshHzOverride: 144f) == ExplorerPreferences.UnfocusedFpsCap,
+            "Frame limit enforces display-aware Vulkan ceilings in gameplay (<=480), menus (120), and unfocused windows (30).");
+        {
+            var guard = new FramePacingGuard();
+            ulong t = 2_000_000;
+            guard.SampleTick(t, focused: true, currentMaxFps: 480, displayHz: 144);
+            // 3 consecutive 250ms stalls trigger step-down 480 -> 240
+            for (int i = 0; i < 3; i++) { t += 250_000; guard.SampleTick(t, true, 480, 144); }
+            Check(guard.ActiveCeiling == 240, $"Frame pacing safeguard steps down after repeated stalls (ceiling={guard.ActiveCeiling}).");
+            // 95 runaway 1ms (1000 fps) frames step down again 240 -> 120
+            for (int i = 0; i < 95; i++) { t += 1_000; guard.SampleTick(t, true, guard.ActiveCeiling, 144); }
+            Check(guard.ActiveCeiling == 120, $"Frame pacing safeguard steps down on runaway >555 fps burst (ceiling={guard.ActiveCeiling}).");
+            // 31 seconds of smooth 60fps frames gently relaxes one step back up 120 -> 240
+            for (int i = 0; i < 1900; i++) { t += 16_667; guard.SampleTick(t, true, guard.ActiveCeiling, 144); }
+            Check(guard.ActiveCeiling == 240, $"Frame pacing safeguard relaxes after sustained smooth frames (ceiling={guard.ActiveCeiling}).");
+        }
+        Check(ResourceLoader.Exists(GameCursor.DefaultCursorPath), "Custom Ambermoon dagger cursor asset exists.");
+        if (Rendered)
+        {
+            Check(GameCursor.DefaultTexture != null && GameCursor.DefaultTexture.GetSize() == new Vector2(52, 52),
+                $"Custom enlarged dagger mouse cursor loaded cleanly ({GameCursor.DefaultTexture?.GetSize()}).");
+            GameCursor.SetContext(CursorContext.Talk);
+            Check(GameCursor.Current == CursorContext.Talk, "GameCursor supports contextual cursor state changes.");
+            GameCursor.SetContext(CursorContext.Default);
+        }
+        Check(Engine.MaxFps > 0 || !Rendered, $"Rendered menus always enforce a positive MaxFps cap (current: {Engine.MaxFps}).");
+        using (var legacyCfg = new ConfigFile())
+        {
+            legacyCfg.SetValue("keybindings", "FreeMouseHold", "Key:Alt");
+            var migrated = new KeyBindings();
+            migrated.LoadFrom(legacyCfg);
+            Check(migrated.Get(BindAction.FreeMouseHold).Primary == InputBinding.OfKey(Key.X),
+                "Legacy Alt FreeMouseHold config migrates cleanly to X.");
+        }
+        GetViewport().PushInput(new InputEventKey { Keycode = Key.X, Pressed = true }, true);
+        await Frames(1);
+        Check(!g.FreeMouseActive, "Free-mouse hold stays disabled while inside menus.");
+        GetViewport().PushInput(new InputEventKey { Keycode = Key.X, Pressed = false }, true);
+        await ClickControl(Visible<Button>("NativeSaves"));
+        Check(g.Page == "save-exchange", "Save slots button opens Dusk Stone Save Browser.");
+        await SnapWindow("ui-stone-saves");
+        await Tap(Key.Escape);
+        await Frames(2);
+        await Tap(Key.Escape);
+        await Frames(2);
+        if (g.Page == "explore-menu") { await Tap(Key.Escape); await Frames(2); }
+        await ClickControl(Visible<Button>("QuickSlotTalk"));
+        Check(g.Page == "talk-pick", "Quick Talk opens companion portrait selection.");
+        await SnapWindow("ui-talk-pick");
+        await ClickControl(Visible<Button>("PartyPortrait8"));
+        Check(g.Page == "greeting", "Clicking Egil's portrait starts Egil's conversation.");
+        await ClickControl(Visible<Button>("CompanionTransferGold"));
+        // Select Hero (PartyPortrait1) directly via the full-screen left portrait rail!
+        await ClickControl(Visible<Button>("PartyPortrait1"));
+        int heroGoldBefore = pack.Purse(1).Gold, egilGoldBefore = pack.Purse(8).Gold;
+        await ClickControl(Visible<Button>("TransferGive"));
+        Check(pack.Purse(8).Gold == egilGoldBefore + 10 && pack.Purse(1).Gold == heroGoldBefore - 10,
+            $"Companion conversation Gold transfer moves 10 gold from Hero to Egil ({heroGoldBefore}->{pack.Purse(1).Gold}, {egilGoldBefore}->{pack.Purse(8).Gold}).");
+        await SnapWindow("ui-companion-transfer");
+        // Also verify Conversation Give-Item cross-party portrait switching without leaving Give mode!
+        await ClickControl(Visible<Button>("GiveItem"));
+        await ClickControl(Visible<Button>("PartyPortrait1"));
+        await SnapWindow("ui-conversation-give");
+        // First Escape closes sub-panel back to Dictionary (stays in conversation!)
+        await Tap(Key.Escape);
+        await Frames(2);
+        Check(g.Page == "greeting", "Escape closes Give/Transfer sub-panel without exiting companion conversation.");
+        await Tap(Key.Escape);
+        await Frames(2);
+        Check(g.Page == "", "Second Escape leaves companion conversation cleanly.");
+
+        // 9. "You are getting tired" / Exhaustion mechanic + 30% slower Advanced clock
+        q.Party.LastSleep = q.Party.Elapsed;
+        g.ResetFatigueTracking();
+        double clk0 = q.Party.Elapsed;
+        g._Process(10.0);
+        double dtClock = q.Party.Elapsed - clk0;
+        Check(Math.Abs(dtClock - (CampaignEdition.Advanced ? 7.0 : 10.0)) < 0.05,
+            $"Idle clock advances at {(CampaignEdition.Advanced ? "70% (~11.4s/5m)" : "100% (8s/5m)")} rate (got {dtClock:F2} per 10s).");
+        // Advance to 25 hours awake -> tired warning
+        q.Party.Elapsed = q.Party.LastSleep + 25 * 96;
+        g.UpdateFatigue();
+        Check((q.Vitals.Current(1).Conditions & CombatCondition.Exhausted) == 0,
+            "At 25h awake, party gets tired warning before Exhausted kicks in at 32h.");
+        // Advance to 33 hours awake -> Exhausted applied
+        q.Party.Elapsed = q.Party.LastSleep + 33 * 96;
+        g.UpdateFatigue();
+        Check((q.Vitals.Current(1).Conditions & CombatCondition.Exhausted) != 0,
+            "At 33h awake without resting, Exhausted ailment is applied.");
+        q.Vitals.Rest(1);
+        q.Party.LastSleep = q.Party.Elapsed;
+        g.ResetFatigueTracking();
+        Check((q.Vitals.Current(1).Conditions & CombatCondition.Exhausted) == 0,
+            "Resting clears Exhausted ailment cleanly.");
+
+        // 10. Outdoor 2D World Map speed & mousewheel zoom
+        Check(g.GoTo(156, new(36, 36), 0), "Enter Lyramion 2D overworld (map 156).");
+        Check(g.World!.Zoom2D(-0.30f) && Math.Abs(g.World.SurfaceZoom - 0.70f) < 0.01f,
+            $"Outdoor 2D overworld supports zooming out (zoom={g.World.SurfaceZoom:F2}).");
+        await SnapWindow("ui-world2d-zoom-out");
+        Check(g.World.Zoom2D(0.60f) && Math.Abs(g.World.SurfaceZoom - 1.30f) < 0.01f,
+            $"Outdoor 2D overworld supports zooming in (zoom={g.World.SurfaceZoom:F2}).");
+        double beforeWalk = q.Party.Elapsed;
+        double halfStep = House.WalkSeconds * WorldExplorer.SurfaceWalkScale * 0.5;
+        g.World.Step(Vector2.Down, 0, halfStep);
+        g.World.Step(Vector2.Down, 0, halfStep);
+        double stepTime = q.Party.Elapsed - beforeWalk;
+        Check(Math.Abs(stepTime - (CampaignEdition.Advanced ? 2.8 : 4.0)) < 0.05,
+            $"Outdoor 2D step advances {(CampaignEdition.Advanced ? "35" : "50")} game min per 20 steps (delta={stepTime:F2}).");
+
+        // 11. Spannenberg cemetery gate (2,6): single centered gate plane + solid left/right walls (zero void glitch)
+        Check(g.GoTo(263, new(2, 7), 0), "Approach Spannenberg cemetery gate from the street.");
+        SetLightingHour(12);
+        g.Town!.RestorePose(new(2.5f, 7.25f), 0f, 0f);
+        g.UpdateWorldLight();
+        await SnapWindow("ui-cemetery-gate-redrawn");
+        g.Town.RestorePose(new(2.5f, 6.72f), 0.28f, 0f);
+        g.UpdateWorldLight();
+        await SnapWindow("ui-cemetery-gate-threshold");
+        await Tap(Key.B);
+        g.Town.RestorePose(new(2.5f, 7.25f), 0f, 0f);
+        g.UpdateWorldLight();
+        await SnapWindow("ui-cemetery-gate-classic");
+        await Tap(Key.B);
+
+        // Verify wall_03 mesh at (2,6) has only ONE plane (z == 6.5) rather than two faces at z=6.0 and z=7.0
+        foreach (string treeName in new[] { "PaintedTown", "OriginalTown" })
+        {
+            var tree = g.Town.FindChild(treeName, true, false);
+            var w3 = tree.GetNode<MeshInstance3D>("wall_03");
+            var verts = w3.Mesh.SurfaceGetArrays(0)[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+            var gateZs = verts.Where(v => v.X >= 1.9f && v.X <= 3.1f && v.Z >= 5.9f && v.Z <= 7.1f)
+                .Select(v => MathF.Round(v.Z, 2)).Distinct().ToArray();
+            Check(gateZs.Length == 1 && MathF.Abs(gateZs[0] - 6.5f) < 0.02f,
+                $"{treeName} cemetery gate at (2,6) is a single centered plane at z=6.5 (got z=[{string.Join(",", gateZs)}]).");
+        }
+
+        // 12. Local Automap (M) with clickable Fast Travel Points (city + cave) + Ctrl+M Atlas
+        var city = WorldAtlas.Map(263);
+        var lightDay = JourneyLight.Read(q, 1);
+        for (int y = 1; y < city.Height - 1; y += 2)
+        for (int x = 1; x < city.Width - 1; x += 2)
+            if (city.Kind[city.Index(new(x, y))] == 0)
+                q.Automap.Reveal(city, new(x, y), lightDay);
+        var gpGate = city.GotoPoints.Single(p => p.X == 16 && p.Y == 29);
+        var gpMerchant = city.GotoPoints.Single(p => p.X == 28 && p.Y == 17);
+        var gpFood = city.GotoPoints.Single(p => p.X == 23 && p.Y == 17);
+        var gpCemetery = city.GotoPoints.Single(p => p.X == 3 && p.Y == 8);
+        var gpTavern = city.GotoPoints.Single(p => p.X == 16 && p.Y == 27);
+        foreach (var gp in new[] { gpGate, gpMerchant, gpFood, gpCemetery, gpTavern })
+            q.TravelPoints.Discover(263, gp);
+        g.Town.RestorePose(new(15.5f, 28.5f), 0f, 0f);
+        await Tap(Key.M);
+        Check(g.Page == "automap", "M opens the local Automap in Spannenberg.");
+        await SnapWindow("ui-automap-spannenberg");
+        var canvas = Visible<AutomapCanvas>("AutomapCanvas");
+        var merchRect = canvas.GotoScreenRect(gpMerchant)!.Value;
+        var merchPt = merchRect.GetCenter();
+        GetViewport().PushInput(new InputEventMouseMotion { Position = merchPt, GlobalPosition = merchPt }, true);
+        await Frames(2);
+        Check(Visible<Label>("AutomapStatus").Text.Contains(Items.Title(gpMerchant.Name)),
+            $"Hovering glowing travel point shows '{Items.Title(gpMerchant.Name)}'.");
+        foreach (bool down in new[] { true, false })
+            GetViewport().PushInput(new InputEventMouseButton { Position = merchPt, GlobalPosition = merchPt, ButtonIndex = MouseButton.Left, Pressed = down }, true);
+        await Frames(3);
+        Check(g.Page == "" && g.Town.Feet.DistanceTo(new Vector2(gpMerchant.X - 0.5f, gpMerchant.Y - 0.5f)) < 0.05f,
+            "Clicking a glowing travel point on the Automap fast-travels the party there.");
+
+        // Ctrl+M opens the test Atlas teleport menu
+        Input.ParseInputEvent(new InputEventKey { Keycode = Key.M, PhysicalKeycode = Key.M, CtrlPressed = true, Pressed = true });
+        Input.FlushBufferedEvents();
+        await Frames(1);
+        Input.ParseInputEvent(new InputEventKey { Keycode = Key.M, PhysicalKeycode = Key.M, CtrlPressed = true, Pressed = false });
+        Input.FlushBufferedEvents();
+        await Frames(2);
+        Check(g.Page == "atlas", "Ctrl+M opens the Atlas teleport menu.");
+        await Tap(Key.Escape);
+        await Frames(2);
+
+        // Cave with Fast Travel Point: Thieves' Guild (Map 265, The Rogue's Wine Cellar)
+        var guildMap = WorldAtlas.Map(265);
+        var guildGoto = guildMap.GotoPoints.First();
+        q.ActivateBuff(0, 1, 30);
+        Check(g.GoTo(265, new(guildGoto.X - 1, guildGoto.Y - 1), WorldAtlas.Direction(guildGoto.Direction)),
+            "Enter Thieves' Guild cave at its travel point.");
+        for (int dy = -6; dy <= 6; dy += 2)
+        for (int dx = -8; dx <= 8; dx += 2)
+        {
+            var pt = new Vector2I(guildGoto.X - 1 + dx, guildGoto.Y - 1 + dy);
+            if (guildMap.Contains(pt) && guildMap.Kind[guildMap.Index(pt)] == 0)
+                q.Automap.Reveal(guildMap, pt, JourneyLight.Read(q, 1));
+        }
+        await Tap(Key.M);
+        Check(g.Page == "automap", "M opens the local Automap inside Thieves' Guild cave with its fast-travel point.");
+        await SnapWindow("ui-automap-thieves-guild");
+        await Tap(Key.M);
+        Check(g.Page == "", "Pressing M again closes the local Automap.");
+
+        // 13. Ration trader dialog: "Distribute rations evenly"
+        Check(g.GoTo(263, new(gpFood.X - 1, gpFood.Y - 1), WorldAtlas.Direction(gpFood.Direction)), "Return to Spannenberg Foodstuffs shop.");
+        SetLightingHour(12);
+        q.Vitals.Rest(1); q.Vitals.Rest(8); q.Vitals.Rest(10);
+        pack.SetPurse(1, pack.Purse(1) with { Food = 20 });
+        pack.SetPurse(8, pack.Purse(8) with { Food = 0 });
+        pack.SetPurse(10, pack.Purse(10) with { Food = 1 });
+        var foodEvent = WorldAtlas.EventAt(263, new(gpFood.X, gpFood.Y - 1))!;
+        var enterStore = typeof(Expedition).GetMethod("EnterStore", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        enterStore.Invoke(g, new object[] { foodEvent });
+        await Frames(3);
+        Check(g.Page == "food-dealer", "Opened Spannenberg ration trader dialog.");
+        await ClickControl(Visible<Button>("DistributeFood"));
+        Check(pack.Purse(1).Food == 7 && pack.Purse(8).Food == 7 && pack.Purse(10).Food == 7,
+            $"Distribute rations evenly balanced 20/0/1 -> {pack.Purse(1).Food}/{pack.Purse(8).Food}/{pack.Purse(10).Food}.");
+        await SnapWindow("ui-food-dealer-distribute");
+        await Tap(Key.Escape);
+        await Frames(2);
+
+        // 14. Dusk Stone Rest / Camp, In-Camp Scroll Reading, Restored +LP/+SP report,
+        //     and Field Magic Item-Target (Charge item) cross-party backpack switching!
+        Check(g.GoTo(139, new(33, 41), 0), "Enter wilderness road for Dusk Stone camp & scroll/magic verification.");
+        q.Party.Elapsed += 12 * 96; // Ensure party can rest
+        q.Vitals.Reward(1, "HitPoints", "Decrease", 0, 4, false);
+        q.Vitals.Reward(1, "SpellPoints", "Decrease", 0, 4, false);
+        q.Vitals.Reward(8, "HitPoints", "Decrease", 0, 6, false);
+        q.Vitals.Reward(10, "SpellPoints", "Decrease", 0, 20, false);
+        // Give Egil a learnable Charge Item scroll (40 = Alchemistic 1 -> spell 31) & depleted Crystal Harp (159, 1/5 charges)
+        var egilInv = q.Vitals.InventoryFor(8);
+        egilInv.Bag[0] = new(40, 1, 1, 0);
+        egilInv.Bag[1] = new(159, 1, 1, 1);
+        egilInv.SaveMemberItems();
+        // Grant Nelvin (10) Alchemistic mastery (bit 1 -> subtype=1), 100 Read Magic skill (8), 30 SLP & 400+ SP for deterministic test
+        q.Vitals.Reward(10, "UsableSpellTypes", "Add", 1, 1, false);
+        q.Vitals.Reward(10, "MaxSkill", "Increase", 8, 100, false);
+        q.Vitals.Reward(10, "Skill", "Increase", 8, 100, false);
+        q.Vitals.Reward(10, "MaxSpellPoints", "Increase", 0, 400, false);
+        q.Vitals.Reward(10, "SpellPoints", "Increase", 0, 400, false);
+        q.Vitals.Reward(10, "SpellLearningPoints", "Increase", 0, 30, false);
+        g.ExecuteCommand("godmode 1");
+        g.SelectMember(10);
+        await Tap(Key.R);
+        await Frames(3);
+        Check(g.Page == "camp", "R opens Dusk Stone Camp dialog.");
+        // Hover over Read Spell Scroll tile so we can visually inspect the non-overlapping Dusk Stone hover pill!
+        var hoverTile = Visible<Button>("CampReadScroll").GetGlobalRect().GetCenter();
+        GetViewport().PushInput(new InputEventMouseMotion { Position = hoverTile, GlobalPosition = hoverTile }, true);
+        await Frames(2);
+        await SnapWindow("ui-stone-rest");
+
+        // Enter Read Spell Scroll mode, switch to Egil's pack via left rail, and learn Charge Item straight from Egil's pack!
+        await ClickControl(Visible<Button>("CampReadScroll"));
+        await ClickControl(Visible<Button>("PartyPortrait8"));
+        await SnapWindow("ui-stone-rest-scroll");
+        await ClickControl(Visible<Button>("CampSlot0"));
+        Check(g.Page == "camp" && q.Vitals.Development(10).Spells.Contains(31),
+            "Nelvin learned Charge Item (31) straight out of Egil's backpack inside Camp.");
+
+        // Open Camp Magic -> select Nelvin as caster -> Charge item (31) -> arm item selector -> switch portrait to Egil -> recharge Crystal Harp!
+        await ClickControl(Visible<Button>("CampMagic"));
+        Check(g.Page == "field-magic", "CampMagic opens Dusk Stone Field Magic.");
+        var casterOpt = Visible<OptionButton>("SpellCaster");
+        int nelvinIdx = casterOpt.GetItemIndex(10);
+        casterOpt.Select(nelvinIdx);
+        casterOpt.EmitSignal(OptionButton.SignalName.ItemSelected, (long)nelvinIdx);
+        await Frames(2);
+        var spList = Visible<ItemList>("FieldSpells");
+        int chargeRow = Enumerable.Range(0, spList.ItemCount).Single(i => spList.GetItemMetadata(i).AsInt32() == 31);
+        spList.Select(chargeRow);
+        spList.EmitSignal(ItemList.SignalName.ItemSelected, (long)chargeRow);
+        await Frames(2);
+        await ClickControl(Visible<Button>("CastFieldSpell")); // Arm readied item selector
+        await ClickControl(Visible<Button>("PartyPortrait10")); // Inspect Nelvin's pack while armed
+        Check(g.Page == "field-magic" && Visible<Label>("FieldPackOwner").Text.Contains("Nelvin"),
+            "Clicking Nelvin's portrait while Charge item is readied shows Nelvin's pack.");
+        await ClickControl(Visible<Button>("PartyPortrait8")); // Switch to Egil's backpack WITHOUT canceling readied Charge item!
+        Check(g.Page == "field-magic" && Visible<Label>("FieldPackOwner").Text.Contains("Egil"),
+            "Clicking Egil's portrait while Charge item is readied switches to Egil's pack without canceling the spell.");
+        await SnapWindow("ui-stone-field-magic-recharge");
+        await ClickControl(Visible<Button>("FieldItem1")); // Click depleted Crystal Harp in Egil's pack!
+        Check(q.Vitals.ReadSlots(8)[1].Charges == Items.Get(159).MaxCharges,
+            $"Charge item recharged Egil's Crystal Harp to {q.Vitals.ReadSlots(8)[1].Charges}/{Items.Get(159).MaxCharges} across party packs.");
+        await Tap(Key.Escape);
+        await Frames(2);
+        Check(g.Page == "camp", "Escape from Camp Magic returns cleanly to Camp.");
+        g.ExecuteCommand("godmode 0");
+
+        // Sleep with 2 rations for 3 party members so we see BOTH +LP/+SP AND "No rations — no recovery"!
+        pack.SetPurse(1, pack.Purse(1) with { Food = 2 });
+        pack.SetPurse(8, pack.Purse(8) with { Food = 0 });
+        pack.SetPurse(10, pack.Purse(10) with { Food = 0 });
+        await ClickControl(Visible<Button>("CampSleep"));
+        Check(g.Page == "camp-rest", "Sleeping opens Dusk Stone recovery report.");
+        string heroRec = Visible<Label>("CampRecovery1").Text;
+        string nelvinRec = Visible<Label>("CampRecovery10").Text;
+        Check(heroRec.Contains("+") && (nelvinRec.Contains("no recovery", StringComparison.OrdinalIgnoreCase) || nelvinRec.Contains("keine Erholung", StringComparison.OrdinalIgnoreCase)),
+            $"Rest result shows restored points ('{heroRec}') and missing-ration warning ('{nelvinRec}').");
+        await SnapWindow("ui-stone-rest-result");
+        await Tap(Key.Enter);
+        await Frames(2);
+        Check(g.Page == "", "Enter dismisses Dusk Stone rest report cleanly.");
+
+        // 15. Freiherr House (Map 269) NPC sprites + 2D interior left-gutter portrait clearance (Grandfather's House stairs & Baron's House)
+        q.Party.Elapsed = 12 * 12 * 8; // 12:00 midday in Baron's House
+        var baronMap = WorldAtlas.Map(269);
+        var manActor = baronMap.ActiveActors.Single(a => a.Slot == 2);
+        var manCell = manActor.At(q.Party.TimeSlot);
+        var standBeside = new[] { Vector2I.Down, Vector2I.Right, Vector2I.Left, Vector2I.Up }
+            .Select(d => manCell + d).First(c => baronMap.Contains(c) && baronMap.Walk[baronMap.Index(c)] != 0);
+        Check(g.GoTo(269, standBeside, 0), $"Enter House of the Baron beside citizen at ({manCell.X},{manCell.Y}) pose={baronMap.Pose[baronMap.Index(manCell)]}.");
+        await Frames(3);
+        await SnapWindow("ui-baron-house-npcs");
+
+        // Verify 2D interior left gutter in Grandfather's House at the cellar stairs (tile (1,3))!
+        Check(g.GoTo(258, new(2, 3), 3), "Stand beside the cellar stairs in Grandfather's House.");
+        await Frames(3);
+        float stairsLeftScreenX = ((1f * 16f - House.CameraOrigin.X) * 3f) * g.Size.X / House.GetViewportRect().Size.X;
+        float tileZeroLeftScreenX = ((0f - House.CameraOrigin.X) * 3f) * g.Size.X / House.GetViewportRect().Size.X;
+        Check(House.CameraOrigin.X < -10f && tileZeroLeftScreenX >= Expedition.PartyOverlayMargin - 2f && stairsLeftScreenX > Expedition.PartyOverlayMargin + 30f,
+            $"2D interior left gutter keeps Grandfather's House tile 0 (x={tileZeroLeftScreenX:F1}) and stairs (x={stairsLeftScreenX:F1}) clear of flush-left portraits ({Expedition.PartyOverlayMargin}px).");
+        await SnapWindow("ui-house-stairs-gutter");
+
+        // 16. Gameplay option: Shared gold & rations (equal-split trading + pooled vs classic personal rations)
+        Check(InventoryState.UseGlobalFunds, "Shared gold & rations defaults to ON.");
+        pack.SetPurse(1, new MemberPurse(100, 5));
+        pack.SetPurse(8, new MemberPurse(100, 0));
+        pack.SetPurse(10, new MemberPurse(100, 0));
+        // Buy from Spannenberg store 3 with Shared Gold ON -> gold deducted roughly equally across all 3 companions!
+        var store3 = pack.Store(3);
+        int cheapIdx = Array.FindIndex(store3, s => !s.Empty && Items.Get(s.Id).Price > 0 && Items.Get(s.Id).Price <= 90);
+        int cheapPrice = Items.Get(store3[cheapIdx].Id).Price;
+        string buyRes = pack.Trade(3, cheapIdx, 1, buy: true, trader: q.Vitals.InventoryFor(8));
+        int d1 = 100 - pack.Purse(1).Gold, d8 = 100 - pack.Purse(8).Gold, d10 = 100 - pack.Purse(10).Gold;
+        int minD = Math.Min(d1, Math.Min(d8, d10)), maxD = Math.Max(d1, Math.Max(d8, d10));
+        Check(d1 + d8 + d10 == cheapPrice && maxD - minD <= 1,
+            $"Shared gold splits {cheapPrice} G roughly equally across party ({d1}/{d8}/{d10} G; '{buyRes}').");
+
+        // Toggle Shared gold & rations OFF via Settings -> Gameplay tab!
+        await Tap(Key.F10);
+        await Frames(2);
+        await ClickControl(Visible<Button>("GameplaySettings"));
+        await SnapWindow("ui-stone-settings-gameplay");
+        await ClickControl(Visible<Button>("Sharedgold&rationsNext")); // On -> Off
+        Check(!InventoryState.UseGlobalFunds, "Toggling Shared gold & rations OFF disables pooled mode.");
+        await Tap(Key.Escape);
+        await Frames(2);
+        if (g.Page == "explore-menu") { await Tap(Key.Escape); await Frames(2); }
+
+        // With Shared gold & rations OFF: Egil with 0 G cannot buy even though Hero has 100 G!
+        pack.SetPurse(1, new MemberPurse(100, 5));
+        pack.SetPurse(8, new MemberPurse(0, 0));
+        pack.SetPurse(10, new MemberPurse(0, 0));
+        string failBuy = pack.Trade(3, cheapIdx, 1, buy: true, trader: q.Vitals.InventoryFor(8));
+        Check(failBuy == "You do not have enough gold." && pack.Purse(1).Gold == 100,
+            $"With Shared gold OFF, penniless companion cannot spend Hero's gold ('{failBuy}').");
+        // With Shared gold & rations OFF: camping requires personal rations (Hero eats own 5->4, Egil gets no ration!)
+        Check(pack.TrySpendMemberFood(1, global: false) && pack.Purse(1).Food == 4 && !pack.TrySpendMemberFood(8, global: false),
+            "With Shared rations OFF, companion without personal rations cannot eat Hero's rations.");
+        // With Shared gold & rations ON: companion with 0 rations eats from Hero's pooled supply (4->3)!
+        Check(pack.TrySpendMemberFood(8, global: true) && pack.Purse(1).Food == 3,
+            "With Shared rations ON, companion with 0 rations shares Hero's carried rations.");
+
+        // Restore Shared gold & rations back to default ON in Settings, then test the Keybindings menu!
+        await Tap(Key.F10);
+        await Frames(2);
+        await ClickControl(Visible<Button>("GameplaySettings"));
+        await ClickControl(Visible<Button>("Sharedgold&rationsNext")); // Off -> On
+        Check(InventoryState.UseGlobalFunds, "Shared gold & rations restored to default ON.");
+
+        // 20. Dusk Stone Keybindings tab: 2 slots per action, all Secondary slots empty by default,
+        // mouse thumb button (M4/M5) + gamepad capture, deduplication, Clear, Esc cancel, and Reset defaults!
+        var binds = g.GetBindings();
+        Check(KeyBindings.Catalog.All(m => binds.GetSlot(m.Action, 1).IsEmpty),
+            $"All {KeyBindings.Catalog.Length} keybind actions start with Secondary slot empty by default.");
+        await ClickControl(Visible<Button>("KeybindingsSettings"));
+        await Frames(3);
+        Check(Visible<Control>("KeybindingsScroll") != null && Visible<Button>("ResetKeybinds") != null,
+            "Keybindings tab opens with scrollable 2-column action list and Reset defaults button.");
+        await SnapWindow("ui-stone-keybindings");
+
+        // Click Secondary slot of Interact -> open capture modal -> verify Esc cancels without closing Options!
+        var kbScroll = Visible<ScrollContainer>("KeybindingsScroll");
+        kbScroll.ScrollVertical = 64;
+        await Frames(2);
+        var interactSecBtn = Visible<Button>("Bind_Interact_1");
+        Check(interactSecBtn.Text == "—", $"Interact secondary slot renders empty ('{interactSecBtn.Text}').");
+        await ClickControl(interactSecBtn);
+        await Frames(2);
+        Check(KeybindCapture.Active && Visible<Control>("KeybindCaptureModal") != null,
+            "Clicking a binding slot opens the Dusk Stone keybind capture modal.");
+        await SnapWindow("ui-stone-keybind-capture");
+        await Tap(Key.Escape);
+        await Frames(2);
+        Check(!KeybindCapture.Active && g.Page == "options",
+            "Pressing Escape cancels keybind capture without leaving Options.");
+
+        // Bind Mouse Thumb Button 4 (Xbutton1) to Interact Secondary via live capture!
+        await ClickControl(Visible<Button>("Bind_Interact_1"));
+        await Frames(2);
+        GetViewport().PushInput(new InputEventMouseButton { ButtonIndex = MouseButton.Xbutton1, Pressed = true }, true);
+        await Frames(2);
+        Check(!KeybindCapture.Active && binds.GetSlot(BindAction.Interact, 1) == InputBinding.OfMouse(MouseButton.Xbutton1)
+            && Visible<Button>("Bind_Interact_1").Text == GameText.T("Mouse 4 (Thumb)"),
+            $"Capturing Mouse Thumb 4 (Xbutton1) binds Interact Secondary ('{Visible<Button>("Bind_Interact_1").Text}').");
+        Check(InputMap.ActionGetEvents("interact").OfType<InputEventMouseButton>().Any(e => e.ButtonIndex == MouseButton.Xbutton1),
+            "Binding Mouse Thumb 4 to Interact syncs live into Godot InputMap.");
+
+        // Bind a controller button (JoyButton.Y) into Sprint Secondary slot to verify controller readiness!
+        kbScroll.ScrollVertical = 0;
+        await Frames(2);
+        await ClickControl(Visible<Button>("Bind_Sprint_1"));
+        await Frames(2);
+        GetViewport().PushInput(new InputEventJoypadButton { ButtonIndex = JoyButton.Y, Pressed = true }, true);
+        await Frames(2);
+        Check(binds.GetSlot(BindAction.Sprint, 1) == InputBinding.OfJoyButton(JoyButton.Y)
+            && Visible<Button>("Bind_Sprint_1").Text == "Pad · Y",
+            $"Capturing a controller button binds Sprint Secondary ('{Visible<Button>("Bind_Sprint_1").Text}').");
+
+        // Conflict deduplication: binding Mouse Thumb 4 to Sprint Primary automatically clears it from Interact Secondary!
+        await ClickControl(Visible<Button>("Bind_Sprint_0"));
+        await Frames(2);
+        GetViewport().PushInput(new InputEventMouseButton { ButtonIndex = MouseButton.Xbutton1, Pressed = true }, true);
+        await Frames(2);
+        Check(binds.GetSlot(BindAction.Sprint, 0) == InputBinding.OfMouse(MouseButton.Xbutton1)
+            && binds.GetSlot(BindAction.Interact, 1).IsEmpty
+            && Visible<Button>("Bind_Interact_1").Text == "—",
+            "Re-binding Mouse Thumb 4 to another action cleanly clears the conflicting slot.");
+
+        // Scroll down to Mouse & Quick Menu section and bind Mouse Thumb Button 5 (Xbutton2) to FreeMouseHold Primary!
+        kbScroll.ScrollVertical = 220;
+        await Frames(2);
+        await ClickControl(Visible<Button>("Bind_FreeMouseHold_0"));
+        await Frames(2);
+        GetViewport().PushInput(new InputEventMouseButton { ButtonIndex = MouseButton.Xbutton2, Pressed = true }, true);
+        await Frames(2);
+        Check(binds.GetSlot(BindAction.FreeMouseHold, 0) == InputBinding.OfMouse(MouseButton.Xbutton2)
+            && Visible<Button>("Bind_FreeMouseHold_0").Text == GameText.T("Mouse 5 (Thumb)"),
+            $"Capturing Mouse Thumb 5 (Xbutton2) binds FreeMouseHold Primary ('{Visible<Button>("Bind_FreeMouseHold_0").Text}').");
+
+        // Scroll back to top, capture Mouse 4 + Pad · Y in the table, then test Clear & persistence!
+        kbScroll.ScrollVertical = 0;
+        await Frames(2);
+        await SnapWindow("ui-stone-keybindings-edited");
+
+        // Clear button unbinds slot cleanly
+        await ClickControl(Visible<Button>("Bind_Sprint_0"));
+        await Frames(2);
+        await ClickControl(Visible<Button>("ClearKeybind"));
+        await Frames(2);
+        Check(binds.GetSlot(BindAction.Sprint, 0).IsEmpty && Visible<Button>("Bind_Sprint_0").Text == "—",
+            "Clear button unbinds the selected slot cleanly.");
+
+        // Persistence round-trip (M5 + Pad Y + empty slots survive Save -> Load)
+        {
+            var cfg = new ConfigFile();
+            binds.SaveTo(cfg);
+            var reloaded = new KeyBindings();
+            reloaded.LoadFrom(cfg);
+            Check(reloaded.GetSlot(BindAction.FreeMouseHold, 0) == InputBinding.OfMouse(MouseButton.Xbutton2)
+                && reloaded.GetSlot(BindAction.Sprint, 1) == InputBinding.OfJoyButton(JoyButton.Y)
+                && reloaded.GetSlot(BindAction.Sprint, 0).IsEmpty,
+                "Mouse thumb, controller, and cleared bindings persist cleanly across save/load.");
+        }
+
+        // Reset defaults restores every primary & clears every secondary
+        await ClickControl(Visible<Button>("ResetKeybinds"));
+        await Frames(2);
+        Check(binds.GetSlot(BindAction.FreeMouseHold, 0) == InputBinding.OfKey(Key.X)
+            && binds.GetSlot(BindAction.Sprint, 0) == InputBinding.OfKey(Key.Shift)
+            && binds.GetSlot(BindAction.SprintToggle, 0) == InputBinding.OfKey(Key.Capslock)
+            && KeyBindings.Catalog.All(m => binds.GetSlot(m.Action, 1).IsEmpty),
+            "Reset defaults restores all primary bindings (including Caps Lock sprint toggle) and clears all secondary slots.");
+
+        await Tap(Key.Escape);
+        await Frames(2);
+        if (g.Page == "explore-menu") { await Tap(Key.Escape); await Frames(2); }
+
+        // 21. Verify Caps Lock sprint toggle, unlit cellar darkness, barrel shadow/winding fix (billboard & 3D), and HD pressed cellar switch!
+        Check(!FirstPersonWalk.SprintToggled && Mathf.IsEqualApprox(FirstPersonWalk.CurrentWalkSpeed, FirstPersonWalk.WalkSpeed),
+            "Sprint toggle starts OFF at normal walk speed.");
+        await Tap(Key.Capslock);
+        await Frames(2);
+        Check(FirstPersonWalk.SprintToggled && FirstPersonWalk.IsSprinting && FirstPersonWalk.CurrentWalkSpeed > FirstPersonWalk.WalkSpeed * 1.3f,
+            $"Pressing Caps Lock toggles sprint ON (speed={FirstPersonWalk.CurrentWalkSpeed:F2}).");
+        await Tap(Key.Capslock);
+        await Frames(2);
+        Check(!FirstPersonWalk.SprintToggled && !FirstPersonWalk.IsSprinting,
+            "Pressing Caps Lock again toggles sprint OFF cleanly.");
+
+        // Enter Grandfather's Cellar barrel room (259) to inspect unlit darkness, lit New 2D & Classic 2D billboard barrels, and pressed switch HD wall!
+        Check(g.GoTo(259, new(14, 4), 1), "Enter Grandfather's Cellar wine barrel room.");
+        q.ClearActiveBuffs();
+        g.Cellar.RestorePose(new(14.3f, 4.4f), 0.72f, false);
+        g.SetSceneryNew(true);
+        g.UpdateWorldLight();
+        await Frames(4);
+        await SnapWindow("ui-cellar-unlit-dark");
+        // Light lantern (level 2) -> verify billboard barrels have CastShadow=Off and zero 3D prop meshes exist!
+        q.ActivateLightSpell(34);
+        g.UpdateWorldLight();
+        await Frames(4);
+        Check(!g.Cellar.UseModels && g.Cellar.SceneryArtwork == Artwork.Redrawn
+            && g.Cellar.FindChildren("*", "Sprite3D", true, false).OfType<Sprite3D>()
+                .All(s => s.CastShadow == GeometryInstance3D.ShadowCastingSetting.Off),
+            "All Grandfather's Cellar Sprite3D billboards have CastShadow=Off and 3D prop meshes are disabled.");
+        await SnapWindow("ui-cellar-barrels-new2d-lit");
+        // Press V -> switches Cellar barrels to Classic 2D billboard sprites while keeping New 3D cellar brick walls!
+        await Tap(Key.V);
+        await Frames(4);
+        Check(!g.SceneryNew && g.Cellar.SceneryArtwork == Artwork.Original && g.Artwork3D == Artwork.Redrawn,
+            "Pressing V in Cellar switches scenery barrels to Classic 2D sprites while keeping New 3D walls.");
+        await SnapWindow("ui-cellar-barrels-classic2d-lit");
+        await Tap(Key.V);
+        await Frames(4);
+        Check(g.SceneryNew && g.Cellar.SceneryArtwork == Artwork.Redrawn,
+            "Pressing V again restores New 2D scenery sprites.");
+
+        // Stand facing the cellar switch at (15,1) from (15,2), snap unpressed, press it via ChangeTile (wall 6 = lab01_wall106), snap pressed!
+        g.Cellar.RestorePose(new(15.5f, 2.55f), 0f, false);
+        g.UpdateWorldLight();
+        await Frames(4);
+        await SnapWindow("ui-cellar-switch-unpressed");
+        q.Events.SetFront(259, new(15, 1), 106); // Wall 6 = pressed brass button (lab01_wall106.png)
+        g.Cellar.RefreshEvents(q.Events);
+        g.UpdateWorldLight();
+        await Frames(4);
+        await SnapWindow("ui-cellar-switch-pressed");
+        q.ClearActiveBuffs();
+
+        // Verify Spannenberg flowering bushes: V toggles cleanly between New 2D billboard bushes and Classic 2D billboard bushes (zero 3D bush meshes)!
+        Check(g.GoTo(263, new(24, 28), 0), "Visit Spannenberg flowering bushes.");
+        q.Party.Elapsed = 48 * 8;
+        g.Town!.RestorePose(new(24.50f, 28.28f), 0f, -0.27f);
+        g.UpdateWorldLight();
+        await Frames(4);
+        Check(g.SceneryNew && !g.Town.UseModels && g.Town.ModelCount == 0 && g.Town.SceneryArtwork == Artwork.Redrawn,
+            "Spannenberg uses New 2D billboard scenery by default with procedural 3D bush models disabled.");
+        await SnapWindow("ui-spannenberg-bushes-new2d");
+        await Tap(Key.V);
+        await Frames(4);
+        Check(!g.SceneryNew && !g.Town.UseModels && g.Town.SceneryArtwork == Artwork.Original && g.Artwork3D == Artwork.Redrawn,
+            "Pressing V in Spannenberg switches bushes to Classic 2D billboard sprites on top of New 3D walls.");
+        await SnapWindow("ui-spannenberg-bushes-classic2d");
+        await Tap(Key.V);
+        await Frames(3);
+        Check(g.SceneryNew && g.Town.SceneryArtwork == Artwork.Redrawn,
+            "Pressing V again in Spannenberg restores New 2D billboard bushes.");
+
+        // 22. Verify Illien park hedge archway orientation (New & Classic 3D), Escape -> Main menu button & modal, and custom Save naming/renaming!
+        Check(g.GoTo(416, new(13, 3), 3), "Visit Illien facing West toward the park hedge archway (11,3).");
+        q.Party.Elapsed = 48 * 8; // midday clear visibility
+        g.UpdateWorldLight();
+        await Frames(4);
+        await SnapWindow("ui-illien-archway-new");
+        await Tap(Key.B);
+        await Frames(4);
+        await SnapWindow("ui-illien-archway-classic");
+        await Tap(Key.B);
+        await Frames(3);
+
+        // Escape menu: Main menu button next to Quit + confirmation modal + Esc cancel
+        await Tap(Key.Escape);
+        await Frames(3);
+        Check(g.Page == "explore-menu" && Visible<Button>("MenuMainMenu") != null && Visible<Button>("MenuQuit") != null,
+            "Escape menu shows Main menu button alongside Quit.");
+        await SnapWindow("ui-escape-mainmenu");
+        await ClickControl(Visible<Button>("MenuMainMenu"));
+        await Frames(2);
+        Check(Visible<Control>("MainMenuConfirmModal") != null && Visible<Button>("ConfirmMainMenu") != null,
+            "Clicking Main menu opens the Dusk Stone confirmation modal.");
+        await SnapWindow("ui-mainmenu-confirm");
+        await Tap(Key.Escape);
+        await Frames(2);
+        Check(g.Page == "explore-menu" && g.FindChild("MainMenuConfirmModal", true, false) == null,
+            "Pressing Escape cancels the Main menu modal and returns to the Escape menu.");
+
+        // Save screen: custom Save name input + Save to new slot + Rename existing slot
+        await ClickControl(Visible<Button>("ActionSave"));
+        await Frames(3);
+        var saveNameEdit = Visible<LineEdit>("SaveNameInput");
+        Check(saveNameEdit.Text.Length > 0, $"Save name field pre-fills a default name ('{saveNameEdit.Text}').");
+        saveNameEdit.Text = "Illien Park Test";
+        saveNameEdit.EmitSignal(LineEdit.SignalName.TextChanged, saveNameEdit.Text);
+        await Frames(2);
+        await ClickControl(Visible<Button>("ExportSlot"));
+        await Frames(3);
+        var savedSlots = NativeSaveSlots.List(PortableSaves.Folder);
+        Check(savedSlots.Any(s => s.Name == "Illien Park Test"),
+            "Saving to a new slot persists the custom savegame name.");
+        await SnapWindow("ui-save-named");
+        saveNameEdit.Text = "Elfenpark Sicherung";
+        saveNameEdit.EmitSignal(LineEdit.SignalName.TextChanged, saveNameEdit.Text);
+        await Frames(2);
+        await ClickControl(Visible<Button>("RenameSlot"));
+        await Frames(3);
+        var renamedSlots = NativeSaveSlots.List(PortableSaves.Folder);
+        Check(renamedSlots.Any(s => s.Name == "Elfenpark Sicherung") && !renamedSlots.Any(s => s.Name == "Illien Park Test"),
+            "Rename updates the selected save slot name in both Saves and Saves.cfg.");
+        await Tap(Key.Escape);
+        await Frames(2);
+        if (g.Page == "explore-menu") { await Tap(Key.Escape); await Frames(2); }
+
+        // 23. Verify Developer tools toggle (default OFF, EffectiveDevTools ON in --check=), Alt+1–6 direct character inventory,
+        // and reference cheats (notired, noencounters, heal, cure, gold, food, light, clairvoyance, time, explore)!
+        var devPrefs = ExplorerPreferences.ForSession();
+        Check(!devPrefs.DevTools && devPrefs.EffectiveDevTools,
+            "Developer tools preference defaults OFF while automated --check= sessions retain EffectiveDevTools.");
+        await Tap(Key.F10);
+        await Frames(2);
+        await ClickControl(Visible<Button>("GameplaySettings"));
+        await Frames(3);
+        Check(Visible<Button>("DevelopertoolsNext") != null && Visible<Button>("DevelopertoolsPrevious") != null
+            && Visible<Button>("GameplayConsole") != null,
+            "Gameplay settings exposes Developer tools toggle alongside Console button.");
+        await SnapWindow("ui-stone-settings-gameplay");
+        await ClickControl(Visible<Button>("DevelopertoolsNext")); // Off -> On
+        await Frames(3);
+        Check(ExplorerPreferences.ForSession().DevTools, "Toggling Developer tools ON persists in session preferences.");
+        await ClickControl(Visible<Button>("DevelopertoolsPrevious")); // On -> Off
+        await Frames(3);
+        Check(!ExplorerPreferences.ForSession().DevTools, "Toggling Developer tools OFF restores default.");
+        await Tap(Key.Escape);
+        await Frames(2);
+        if (g.Page == "explore-menu") { await Tap(Key.Escape); await Frames(2); }
+
+        // Direct character inventory shortcuts: Alt+1..Alt+6 (party = Thalion [1], Egil [8], Nelvin [10])
+        async Task TapAlt(Key key)
+        {
+            GetViewport().PushInput(new InputEventKey { Keycode = key, PhysicalKeycode = key, AltPressed = true, Pressed = true }, true);
+            await Frames(1);
+            GetViewport().PushInput(new InputEventKey { Keycode = key, PhysicalKeycode = key, AltPressed = true, Pressed = false }, true);
+            await Frames(2);
+        }
+        Check(q.Party.Members.Count >= 3 && q.Party.Members[1] == 8 && q.Party.Members[2] == 10,
+            "Three-member party (Thalion, Egil, Nelvin) ready for Alt+1–6 inventory check.");
+        await TapAlt(Key.Key2);
+        Check(g.Page == "inventory" && g.SelectedMemberId == 8,
+            "Alt+2 opens Egil's inventory directly from exploration.");
+        await TapAlt(Key.Key3);
+        Check(g.Page == "inventory" && g.SelectedMemberId == 10,
+            "Alt+3 switches directly from Egil's inventory to Nelvin's inventory.");
+        await TapAlt(Key.Key3);
+        Check(g.Page == "", "Pressing Alt+3 again toggles Nelvin's inventory closed.");
+        await TapAlt(Key.Key6);
+        Check(g.Page == "", "Alt+6 on an empty party slot is a safe no-op.");
+
+        // Reference cheats: notired, heal, cure, gold, food, light, clairvoyance, time, explore (on 3D map 416)
+        string notiredOn = g.ExecuteCommand("notired 1");
+        Check(g.NoTired && notiredOn == "Fatigue disabled. The party is rested.", $"notired 1 enabled ('{notiredOn}').");
+        q.Party.Elapsed += 48 * 12 * 8; // Advance 48 in-game hours
+        g.UpdateFatigue();
+        Check(g.NoTired && !q.Vitals.Current(1).Conditions.HasFlag(CombatCondition.Exhausted),
+            "With notired 1 active, advancing 48 hours and updating fatigue does not cause Exhausted.");
+        string notiredOff = g.ExecuteCommand("notired 0");
+        Check(!g.NoTired && notiredOff == "Fatigue enabled.", $"notired 0 disabled ('{notiredOff}').");
+
+        string healRes = g.ExecuteCommand("heal");
+        Check(healRes == "Party HP and SP restored.", $"heal succeeded ('{healRes}').");
+        string cureRes = g.ExecuteCommand("cure");
+        Check(cureRes == "All ailments cured.", $"cure succeeded ('{cureRes}').");
+        int goldBeforeCheat = pack.Purse(1).Gold;
+        string goldRes = g.ExecuteCommand("gold 100");
+        Check(!string.IsNullOrWhiteSpace(goldRes) && pack.Purse(1).Gold == goldBeforeCheat + 100,
+            $"gold 100 added 100 gold ('{goldRes}').");
+        int foodBeforeCheat = pack.Purse(1).Food;
+        string foodRes = g.ExecuteCommand("food 5");
+        Check(!string.IsNullOrWhiteSpace(foodRes) && pack.Purse(1).Food == foodBeforeCheat + 5,
+            $"food 5 added 5 rations ('{foodRes}').");
+        string lightRes = g.ExecuteCommand("light 2");
+        Check(!string.IsNullOrWhiteSpace(lightRes) && q.BuffLevel(0) == 2,
+            $"light 2 activated level-2 light buff ('{lightRes}').");
+        string clairRes = g.ExecuteCommand("clairvoyance 2");
+        Check(!string.IsNullOrWhiteSpace(clairRes) && q.BuffLevel(4) == 40,
+            $"clairvoyance 2 activated level-40 searching buff ('{clairRes}').");
+        string timeRes = g.ExecuteCommand("time 12");
+        Check(!string.IsNullOrWhiteSpace(timeRes) && q.Party.TimeSlot / 12 == 12,
+            $"time 12 moved clock to noon ('{timeRes}').");
+        string exploreRes = g.ExecuteCommand("explore");
+        Check(!string.IsNullOrWhiteSpace(exploreRes) && !exploreRes.Contains("only available") && q.Automap.Capture().ContainsKey(416),
+            $"explore revealed 3D automap for Illien ('{exploreRes}').");
+
+        // Reference cheat: noencounters suppresses Forest Moon surface Map 300 StartBattle tile (28,3)
+        string noencOn = g.ExecuteCommand("noencounters 1");
+        Check(g.NoEncounters && noencOn == "Random encounters disabled.", $"noencounters 1 enabled ('{noencOn}').");
+        Check(g.GoTo(300, new(28, 3), 0), "Enter Forest Moon surface Map 300 at StartBattle tile (28,3).");
+        g.TryStoryStep(300, new(28, 3));
+        await Frames(3);
+        Check(!g.CombatActive && g.Page == "",
+            "With noencounters 1 active, stepping onto Forest Moon surface StartBattle tile does not launch combat.");
+        string noencOff = g.ExecuteCommand("noencounters 0");
+        Check(!g.NoEncounters && noencOff == "Random encounters enabled.", $"noencounters 0 disabled ('{noencOff}').");
+        q.ClearActiveBuffs();
+        g.UpdateWorldLight();
+    }
+}

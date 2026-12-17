@@ -1,0 +1,17 @@
+[remap]
+
+importer="font_data_bmfont"
+type="FontFile"
+uid="uid://c7uf1lit2kqtt"
+path="res://.godot/imported/ambermoon.fnt-f56bdf9ea6fa23d95eb97c88db7fc8f1.fontdata"
+
+[deps]
+
+source_file="res://art/inventory/ambermoon.fnt"
+dest_files=["res://.godot/imported/ambermoon.fnt-f56bdf9ea6fa23d95eb97c88db7fc8f1.fontdata"]
+
+[params]
+
+fallbacks=[]
+compress=true
+scaling_mode=2

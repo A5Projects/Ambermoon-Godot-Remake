@@ -1,0 +1,36 @@
+Ambermoon Godot .NET Port — Credits & Third-Party Asset Notices
+===============================================================
+
+1. Original Game — Ambermoon (1993)
+   Copyright (c) Thalion Software GmbH and the original Ambermoon team
+   (Karsten Köper, Jurie Horneman, Erik Simon, Matthias Steinwachs,
+   Monika Krawinkel, Thorsten Mutschall, Michael Bittner).
+   Original world maps, story, dialogue, combat rules, illustrations,
+   sprites, and palette artwork belong to the original Ambermoon release.
+
+2. Original Soundtrack — SonicArranger
+   Composed by Matthias Steinwachs.
+   The 35 campaign music tracks included in this port are rendered from
+   the original Amiga SonicArranger modules.
+
+3. Ambermoon Advanced 1.33, Ambermoon.net & Immersive Edition
+   - Ambermoon.net & Ambermoon Advanced 1.33 by Pyrdacor (Robert Schneckenhaus)
+     and contributors: https://github.com/Pyrdacor/Ambermoon.net
+     Licensed under the GNU General Public License v3.0
+     (see Ambermoon.net-GPL-3.0.txt in this directory).
+   - Ambermoon Immersive Edition 1.2.0 by A5Projects:
+     https://github.com/A5Projects/Ambermoon.net/releases/tag/immersive-v1.2.0
+     Provides the gameplay reference, Advanced campaign data, and native
+     save-format compatibility baseline.
+
+4. Redrawn Artwork, Scenery & Dusk Stone Interface
+   Painted 2D/3D surfaces, HD dungeon/town walls and floors, sky horizons,
+   2D scenery sprites, and the Dusk Stone interface theme are derived from
+   Ambermoon-Remaster-Lab and custom port artwork built on top of the
+   original Ambermoon layouts and palettes.
+
+5. Engine & Runtime
+   - Godot Engine 4.7.2 (.NET / Mono) — MIT License
+     (see Godot-4.7.2.txt in this directory).
+   - Microsoft .NET 8 Runtime — MIT License
+     (see DotNet-license.txt and DotNet-third-party.txt in this directory).

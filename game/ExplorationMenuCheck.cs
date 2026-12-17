@@ -1,0 +1,114 @@
+using System;
+using System.Linq;
+using System.Threading.Tasks;
+using Godot;
+
+public partial class RouteCheck
+{
+    async Task CheckExplorationMenu()
+    {
+        var g=_game;
+        var q=g.Journal;
+        T Visible<T>(string name) where T:Control =>
+            g.FindChildren(name,"",true,false).OfType<T>().Single(c=>c.IsVisibleInTree());
+        async Task Click(string name)
+        {
+            var button=Visible<Button>(name);
+            Check(!button.Disabled,name+" is available");
+            var p=button.GetGlobalRect().GetCenter();
+            foreach(bool down in new[]{true,false})
+                GetViewport().PushInput(new InputEventMouseButton{Position=p,GlobalPosition=p,ButtonIndex=MouseButton.Left,Pressed=down},true);
+            await Frames(2);
+        }
+        await Click("ExplorationMenuButton");
+        Check(g.Page=="explore-menu","Clicking the world menu opens the Dusk Stone party menu");
+        await Capture("party-menu");
+        await Tap(Key.Tab);
+        Check(GetViewport().GuiGetFocusOwner() is BaseButton active && !active.Disabled && active.IsVisibleInTree(),
+            "Tab focuses an available party-menu command.");
+        if(Rendered)
+        {
+            var window=GetWindow();
+            var before=window.Size;
+            foreach(var size in new[]{new Vector2I(768,540),new Vector2I(1440,650)})
+            {
+                window.Size=size; await Frames(3);
+                var screen=g.GetViewportRect();
+                Check(new[]{"TabMenu","TabInfo","ActionSave","ActionLoad","MenuQuit","MenuResume"}
+                    .All(name=>screen.Encloses(Visible<Button>(name).GetGlobalRect())),
+                    $"Commands, tabs and Resume fit a {size.X}×{size.Y} window");
+            }
+            window.Size=before; await Frames(3);
+        }
+        await Click("MenuResume");
+        Check(g.Page=="","Resume closes the party menu back to exploration");
+        await Click("QuickSlotInspect");
+        Check(g.Page=="map-text","Quick Inspect examines Grandfather from his bedside");
+        await Tap(Key.Escape);
+        await Click("QuickSlotTalk");
+        Check(g.Page=="greeting","Quick Talk opens Grandfather’s conversation");
+        await Tap(Key.Escape);
+        await Tap(Key.Escape);
+        await Click("TabJournal");
+        Check(g.Page=="journal","The Journal tab opens the campaign objectives");
+        await Capture("compact-journal");
+        await Tap(Key.Escape);
+        await Click("TabInventory"); Check(g.Page=="inventory","Inventory is accessible from the menu");
+        await Click("TabCharacter"); Check(g.Page=="character-sheet","Character sheet opens from inventory navigation");
+        await Click("TabInfo"); Check(g.Page=="menu-info","The help tab lists controls");
+        await Click("TabSettings"); Check(g.Page=="options","Settings opens from help");
+        await Click("ControlsSettings");
+        var hadHints=ExplorerPreferences.ForSession().InteractionHints;
+        await Click("InteractionhintsNext");
+        Check(ExplorerPreferences.ForSession().InteractionHints!=hadHints,"The interaction hint preference persists");
+        await Tap(Key.Escape); await Click("MenuResume");
+        var hint=(Control)g.FindChild("InteractionHint",false,false)!;
+        await Frames(8);
+        Check(hint.Visible!=hadHints,"The hint follows the Controls setting even beside an interactable character");
+        await Tap(Key.Escape); await Click("TabSettings"); await Click("ControlsSettings"); await Click("InteractionhintsNext");
+        await Tap(Key.Escape);
+        await Click("MenuResume");
+        await Tap(Key.R);
+        Check(g.Page=="camp" || g.Page=="","Rest opens camp or notifies when prohibited");
+        if(g.Page=="camp") await Tap(Key.Escape);
+        await Tap(Key.Escape);
+        q.Party.Join(8); q.Party.Join(11); g.RefreshParty();
+        await Click("TabFormation");
+        await Click("FormationMember8");
+        await Click("FormationCell10");
+        Check(q.Party.BattlePositions()[8]==10,"Egil takes the chosen rear square");
+        await Click("FormationMember1");
+        await Click("FormationCell10");
+        var positions=q.Party.BattlePositions();
+        Check(positions[1]==10 && positions[8]==1 && positions.Values.Distinct().Count()==3,"Moving Thalion onto Egil exchanges their positions");
+        await Capture("party-formation");
+        await Click("TabMenu"); await Click("ActionSave");
+        await Click("ExportSlot");
+        Check(Visible<Label>("ExchangeStatus").Text.Contains("saved"),"Saving confirms the native slot inside the menu");
+        await Tap(Key.Escape);
+        q.Party.PositionMember(1,11);
+        await Click("ActionLoad"); await Click("ImportSlot");
+        Check(g.Page=="" && q.Party.BattlePositions()[1]==10,"Loading from the menu restores the saved formation");
+        var battle=new CombatBattle(q,30,CombatDifficulty.Original,19);
+        Check(battle.At(28)?.Id==1 && battle.At(19)?.Id==8,"The next real Reg formation uses the chosen starting squares");
+        var legacy=Checkpoint.Read()! with {Formation=null};
+        Check(legacy.Apply(g) && q.Party.BattlePositions()[1]==CombatBattle.Data.Positions[0],"A checkpoint without formation uses the original slots");
+        q.Vitals.Reward(1,"HitPoints","Decrease",0,5,false); g.SelectMember(11);
+        g.ExecuteCommand("godmode 1");
+        await Tap(Key.Escape); await Click("TabMagic");
+        var target=Visible<OptionButton>("SpellTarget");
+        var index=target.GetItemIndex(1); target.Select(index); target.EmitSignal(OptionButton.SignalName.ItemSelected,(long)index);
+        await Frames(2);
+        int hp=q.Vitals.Current(1).Hp, sp=q.Vitals.Current(11).Sp;
+        await Click("CastFieldSpell");
+        Check(q.Vitals.Current(1).Hp==hp+1 && q.Vitals.Current(11).Sp==sp-3,"Sabine casts Healing Hand on Thalion and pays 3 SP");
+        await Capture("field-magic");
+        g.ExecuteCommand("godmode 0");
+        await Tap(Key.Escape); await Click("MenuResume");
+        await Tap(Key.F6); await Tap(Key.Escape);
+        Check(g.Page=="explore-menu" && g.InTown,"Escape opens the same menu in first person");
+        await Click("TabJournal"); await Tap(Key.Escape); await Click("MenuResume");
+        Check(g.Page=="" && g.InTown,"Closing the menu returns to the same street");
+        await CheckFieldSpellbook();
+    }
+}

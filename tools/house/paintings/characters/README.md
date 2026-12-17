@@ -1,0 +1,28 @@
+# Grandfather, the traveller and the beds
+
+The source paintings in this directory are at final game-pixel size. The built-in ImageGen tool produced a three-view turnaround from the three idle sprites in English Original 1.22, an empty bed from the two joined bed tiles, and a reclining Grandfather from his bedside and portrait references. Each painted area was cropped against transparency, reduced without diffusion dithering, and placed on the house’s two-times art grid. The traveller’s face, blond braid, green cloak and sage linen received a final pixel pass against the actual oak floor at game zoom.
+
+[Front](front.png) · [Profile](right.png) · [Back](back.png) · [Empty bed](bed.png) · [Grandfather](grandfather.png)
+
+Run `python -B Ambermoon-Godot-Port/tools/house/draw_characters.py` from the workspace with Pillow installed. This writes `game/art/house/redrawn_walker.png`. Running the house surface baker calls the same module's `paint_beds` function to write the bed cells into the foreground atlas.
+
+The travelling sheet has seventeen 32 × 64 panels. Each direction has two passing poses and an idle pose in the centre. The cloak follows the shoulders while the boots and near sleeve swing. The four seated views follow the source chair facings, including the back-facing chair that masks most of the seated traveller. The last panel contains the unhooded traveller on the pillow with a folded edge of blanket.
+
+The two beds share source icons 596 and 597. Each bed frame and its cast shadow stay in the scenery in every pose. Grandfather is a separate, single-frame overlay registered to icon 598 in the first bedroom. Both sleepers share the same position for the top of the quilt.
+
+<details>
+<summary>Original painting briefs</summary>
+
+**Traveller turnaround**, using the original front, right and back idle poses on one canvas.
+
+> Restore the provided original Ambermoon walking sprite turnaround as a matched hand-painted pixel-art character model sheet. Three isolated full-body figures across one horizontal row with generous clear space and no ground or panels. Same person and proportions three times: left faces the viewer, middle faces directly right in pure side profile, right shows his back. Overhead Amiga RPG view (see the top of the head, chin tilted down), mild 3/4 overhead foreshortening. Preserve original identity: young fair-haired traveler, soft pale sage-grey traveling hood/cap over sandy blond hair, a short muted forest-green travelling cloak clasped with a tiny ochre brooch above an undyed linen tunic with brown cuffs, a brown belt, dull indigo trousers and worn leather ankle boots. No armor, weapons or backpack. He's on foot standing in a natural neutral walk-cycle midpoint, arms down, feet grounded. Align all boot soles and head heights. Back shows simple cloak gathers, side shows hood, front shows small face. Virtual size about 23 pixels wide and 45 pixels tall for each body; clearly designed clusters and deliberate stepped edges with around sixteen restrained colors, strong dark umber outline, warm light from top left. Simple recognizable silhouette at tiny scale, no subpixel noise, no long fluttering cloak: boots visible below it, cloak falls just above knees. Transparent background, with no shadows beneath the feet. No letters, no text, no marks, UI, floor, props or frames.
+
+**Bed**, using the original two bed cells as one vertical sprite.
+
+> Restore the narrow original Ambermoon single bed shown in the reference. One isolated collectible-style pixel art game sprite; represent the same honey-oak medieval cottage bed viewed from above and a little in front, exactly facing north at its head and south at its foot. The long axis is vertical and straight, absolutely no isometric rotation. Four small square bedposts: two matching head posts, a low curved carved headboard joining them, and two foot posts around an open space below the foot rail. Pale warm linen pillow, cream wool quilt with a faded ochre and sage small diamond weave across the foot and two or three broad folds. The pillow must be open and empty at the top to accept a separate character sleeping there. Work at a native virtual size of 30 pixels wide by 64 pixels tall. Sparse ochre glints on chamfered medium brown timber, broad clusters in the cloth and its shadow along one side. Authentic low-detail 1990s Amiga fantasy RPG pixel art, no perspective beyond the small original bed view. Clear crisp deliberate pixel edges. Transparent surround, one empty bed only, no floor, room, characters, windows, props, writing or drop shadow outside footprint.
+
+**Grandfather**, using the original beds, sleepers and portraits for reference.
+
+> A single small pixel-art character sprite for an Amiga CRPG. Depict Grandfather, the elderly man in the attached Ambermoon reference, resting on his back as viewed almost directly from ABOVE; his face is upright to the viewer, with the crown of his head at the TOP of the graphic. Only his head, long white forked beard, a little cream nightshirt and shoulders are visible; stop at the armpits where the game's quilt will be composited. No bed, no pillow, no blanket, no other figure, no writing. He has long ash-white hair, gentle tired eyes half closed, warm tawny face and brow, moustache, and unmistakable white beard. Slender frail dignified elder, no hood or hat. Render a beautifully crafted but extremely economical old-school game sprite, broad clusters of crisp pixels, effective resolution 17 pixels wide by 24 pixels tall. Muted silver and ash-cream colors, a little warm sienna in the skin, soft sepia outlines, light upper left. Single isolated bust, no thick black modern outline. Transparent around it.
+
+</details>

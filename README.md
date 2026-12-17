@@ -1,0 +1,156 @@
+# Ambermoon Godot Remake
+
+A faithful **Godot 4.7.2 (C# / Forward+ Vulkan)** remake of Thalion Software’s 1993 Amiga RPG classic **Ambermoon** — running the complete **Ambermoon Advanced 1.33** campaign in English and German with real-time lighting, hand-crafted HD artwork, instant Classic art switching, modern Dusk Stone UI, and bidirectional **Ambermoon.net** save compatibility.
+
+![Ambermoon Title Screen](docs/screenshots/title-screen.png)
+
+---
+
+## Visual Showcase
+
+### Instant Redrawn HD ↔ Classic Switching (`B`, `V`, `P`)
+
+Press **`B`** at any moment during exploration or combat to toggle between Redrawn HD and Classic artwork from the exact same camera angle — or lock 2D, 3D, and 2D scenery independently in the Escape menu.
+
+| New 3D HD (Forward+ Lighting & Roofs) | Classic 3D (Original Palette & Pixels) |
+|---|---|
+| ![Spannenberg in New 3D HD](docs/screenshots/spannenberg-hd.png) | ![Spannenberg in Classic 3D](docs/screenshots/spannenberg-classic.png) |
+
+### Towns, Dungeons & Overworld
+
+| Illien — HD Walls, Golden Columns & Leafy Hedges | Old Crypt — Dynamic Forward+ Torch & Candlelight |
+|---|---|
+| ![Illien HD](docs/screenshots/illien-hd.png) | ![Old Crypt Lighting](docs/screenshots/old-crypt-lighting.png) |
+| **Rogue’s Wine Cellar — 512×512 HD Floor & Lantern** | **Lyramion Overworld — HD Daylight & Compass HUD** |
+| ![Wine Cellar HD](docs/screenshots/wine-cellar-hd.png) | ![Lyramion Overworld Day](docs/screenshots/overworld-day.png) |
+
+### Dusk Stone Interface
+
+| Inventory, Equipment & Party Portrait Rail | Tactical 6×5 Combat, Panorama & Auto-Battle |
+|---|---|
+| ![Dusk Stone Inventory](docs/screenshots/ui-inventory.png) | ![Dusk Stone Combat](docs/screenshots/ui-combat.png) |
+
+---
+
+## Key Features
+
+- **Full Ambermoon Advanced 1.33 Campaign**: All 479 maps across Lyramion, the Forest Moon, and Morag (107 first-person towns & dungeons, 64 overhead interiors, 308 world sections), 51 quest journal chapters (209 authored steps), 154 monster formations, 96 animated monsters, and all 35 original SonicArranger music tracks.
+- **Forward+ Dynamic Lighting & Dark Dungeons**: Real-time sunlight, twilight/night cycles, clustered firelight, torches, lanterns, Light spells, and optional **Dungeon GI** (**High (SDFGI)** default vs **Standard** in Display Settings for mid-range GPUs).
+- **Instant Graphics Controls (`B` / `V` / `P` + Locks)**:
+  - **`B`** toggles Redrawn HD vs Classic artwork in place.
+  - **`P`** switches Classic mode between **Classic 2×** and **Original** pixels.
+  - **`V`** swaps 3D scenery billboards between **New 2D** and **Classic 2D**.
+  - Individual **Lock** checkboxes in the Escape menu let you mix and match 2D, 3D, and scenery styles freely.
+- **Dusk Stone UI & Modern Quality of Life**:
+  - Consistent full-screen Dusk Stone overlays with flush-left party portrait rail and live status ailment badges in exploration and combat.
+  - Bottom-right **9-block quick action HUD** (`H` / `Num 1–9`) and **radial action wheel** (`Tab` / Middle Mouse).
+  - **Auto-Battle** (`U`) with configurable round cap, right-click Combat Inventory, item drag-and-drop onto portraits, item/gold/ration dropping, and custom save slot naming & renaming.
+- **Full English & German Localization**: Select **English** or **Deutsch** on launch with complete translated UI, tooltips, item names, quest journal, dialogue, intro video, and German-aware dictionary sorting.
+- **Remappable Controls & Power Shortcuts**: Full keybinding editor supporting keyboard keys, mouse thumb buttons (`M4`/`M5`/MMB), and gamepad slots, plus `Caps Lock` sprint toggle, `X`/`C` free-mouse cursor, and **`Alt+1`–`Alt+6`** direct character inventory switching.
+- **Opt-In Developer Tools**: Disabled by default for a clean player experience; enable anytime in **Settings → Gameplay → Developer tools** (or launch with `-- --dev`) to unlock the Escape-menu Dev panel, **`F11`** console (including `notired`, `noencounters`, `heal`, `cure`, `gold`, `food`, `light`, `clairvoyance`, `explore`, `teleport`, `fly`, `noclip`, `godmode`, `win`), **`Ctrl+M`** teleport atlas, **`F6`** Spannenberg shortcut, and **`F4`** landmark camera tour.
+- **Bidirectional Ambermoon.net Save Compatibility**: Native `Save.XX` slots compatible with **Ambermoon.net** (Advanced 1.33), stored portably beside `Ambermoon.exe` with automatic read-only fallback.
+
+---
+
+## Download & Play (Windows x64)
+
+1. Download **`Ambermoon-Godot-Remake-v0.1.0-win64.zip`** from the [GitHub Releases](https://github.com/A5Projects/Ambermoon-Godot-Remake/releases) page.
+2. Extract the archive to any folder (e.g. `C:\Games\Ambermoon-Godot-Remake-v0.1.0\`).
+3. Run **`Ambermoon.exe`**. Keep the adjacent `data_Ambermoon_windows_x86_64` folder next to `Ambermoon.exe` (it contains the game assembly and self-contained .NET 8 runtime — no separate .NET or Godot installation is required).
+
+> **Tip**: Verify download integrity against `SHA256SUMS.txt` using PowerShell:
+> ```powershell
+> Get-FileHash .\Ambermoon-Godot-Remake-v0.1.0-win64.zip -Algorithm SHA256
+> ```
+
+---
+
+## Controls Reference
+
+All exploration & menu actions can be rebound in **Esc → Settings → Keybindings** (supports keyboard, mouse `M4`/`M5`/MMB, and gamepad).
+
+| Action | Default Control |
+|---|---|
+| Move / strafe | **`W A S D`** or **Arrow keys** (hold Left Mouse in 2D to walk toward cursor) |
+| Look / turn (first person) | **Mouse** or **`Q` / `E`** |
+| Sprint / toggle sprint | Hold **`Shift`** / **`Caps Lock`** |
+| Free mouse cursor (3D) | Hold **`X`** / toggle **`C`** |
+| Interact / confirm | **`Space`** or **`Enter`** · **Right Mouse** for nearby context menu |
+| Action wheel / Quick HUD | **`Tab`** or **Middle Mouse** (wheel) · **`H`** toggle HUD · **`Num 1–9`** direct slots |
+| Party menu / back | **`Esc`** (cycle menu tabs with **`Q` / `E`** or **`LB` / `RB`**) |
+| Inventory & Character | **`I`** (selected member) · **`Alt+1`–`Alt+6`** (party members 1–6 directly) |
+| Party & formation | **`F8`** |
+| Quest journal | **`J`** or **`F7`** |
+| Local automap / Fast travel | **`M`** (3D automap with clickable travel points) · **`G`** (fast-travel list) |
+| Camp / Wait / Transport | **`R`** (camp) · **`5`** (wait hours) · **`T`** (board / dismount) |
+| Quicksave / Quickload | **`F5`** or **`Ctrl+S`** (save) · **`F9`** (load during exploration or combat) |
+| Combat orders | **`A`** Attack · **`M`** Move · **`P`** Parry · **`S`** Spells/Items · **`F`** Flee · **`U`** Auto-Battle · **`Tab`** Cycle · **`Backspace`** Clear |
+| Graphics switches | **`B`** Redrawn HD ↔ Classic · **`P`** Classic 2× ↔ Original · **`V`** New 2D ↔ Classic 2D scenery |
+| Settings & Screenshots | **`F10`** Settings · **`F12`** Save PNG screenshot to `screenshots/` |
+| Developer tools *(opt-in)* | Enable in **Settings → Gameplay → Developer tools** (`-- --dev`): **`F11`** Console · **`Ctrl+M`** Teleport Atlas · **`F6`** Spannenberg · **`F4`** Landmarks |
+
+---
+
+## Save Compatibility (`Ambermoon.net`)
+
+- **Portable saves**: Stored in native Ambermoon.net Advanced 1.33 format right next to `Ambermoon.exe`:
+  - `Saves/advanced_english/Save.XX` (English)
+  - `Saves/advanced_german/Save.XX` (Deutsch)
+- **Read-only install fallback**: If installed in a non-writable folder (such as `Program Files`), saves and `screenshots/` automatically fall back to `%APPDATA%\Ambermoon Godot Port\`.
+- **Import / Export with Ambermoon.net**: Use **Esc → Load → Browse…** (or **Esc → Save → Other save folders…**) to load or write directly into any existing Ambermoon.net Advanced save folder. Optional `Godot-journey.json` sidecar files preserve fine camera positions and journal history when returning to Godot while keeping all 5 native Ambermoon files fully compatible.
+
+---
+
+## Building From Source
+
+### Requirements
+- **Godot 4.7.2 .NET (Mono)** (`windows_release_x86_64.exe` mono export template for Windows export) — [Godot 4.7.2 Releases](https://github.com/godotengine/godot-builds/releases/tag/4.7.2-stable)
+- **.NET 8 SDK**
+
+Open [`game/project.godot`](game/project.godot) directly in Godot 4.7.2 .NET, or use the included PowerShell scripts (configured for local workspace tools under `../.tools/`):
+
+```powershell
+# Compile C# & re-import Godot assets
+.\Build.ps1
+
+# Dev build & export to Windows\Ambermoon.exe (keeps test harnesses & local Windows\Saves intact)
+.\Build.ps1 -Export
+
+# Clean standalone player release into Release\Ambermoon\ (strips test harnesses, PDBs & crash tools)
+.\Build.ps1 -PackageRelease
+```
+
+In a local dev workspace, you can also launch directly via [`Play-Ambermoon.cmd`](Play-Ambermoon.cmd) (or the dev shortcuts [`Play-Spannenberg.cmd`](Play-Spannenberg.cmd) and [`Play-Reg.cmd`](Play-Reg.cmd)).
+
+### Automated Verification (`Check.ps1`)
+
+All automated checks run with muted audio (`--audio-driver Dummy`) against isolated diagnostic profiles:
+
+```powershell
+.\Check.ps1 ui-fixes
+.\Check.ps1 ui-fixes -Language de
+.\Check.ps1 lighting
+.\Check.ps1 lighting -Language de -Advanced
+.\Check.ps1 city-cave-visuals -Advanced
+.\Check.ps1 exchange
+.\Check.ps1 explore-menu
+.\Check.ps1 combat-screen
+.\Check.ps1 town
+.\Check.ps1 cellar
+.\Check.ps1 campaign
+.\Check.ps1 title
+```
+
+Additional art-pipeline notes live in [`tools/house/README.md`](tools/house/README.md), [`tools/cellar/ART.md`](tools/cellar/ART.md), [`tools/world/README.md`](tools/world/README.md), and [`tools/classic2x/README.md`](tools/classic2x/README.md).
+
+---
+
+## Credits & Licensing
+
+- **Source Code License**: This repository’s C# / GDScript / shader source code is licensed under the **GNU General Public License v3.0** — see [`LICENSE`](LICENSE).
+- **Original Ambermoon (1993)**: Original maps, story, dialogue, mechanics, illustrations, and palette art are the work of **Thalion Software GmbH** and the original Ambermoon team.
+- **Original Soundtrack**: Composed by **Matthias Steinwachs** (SonicArranger modules rendered for the port).
+- **Ambermoon.net & Ambermoon Advanced 1.33**: Built with gameplay, data, and save-format compatibility referencing Pyrdacor’s [Ambermoon.net](https://github.com/Pyrdacor/Ambermoon.net) (GPL-3.0) and A5Projects’ [Ambermoon Immersive Edition 1.2.0](https://github.com/A5Projects/Ambermoon.net/releases/tag/immersive-v1.2.0).
+- **Engine & Runtime**: **Godot Engine 4.7.2 .NET** (MIT) and **Microsoft .NET 8 Runtime** (MIT).
+
+Full third-party attributions and license texts are bundled in [`notices/`](notices/) and [`notices/CREDITS-AND-ASSETS.txt`](notices/CREDITS-AND-ASSETS.txt).

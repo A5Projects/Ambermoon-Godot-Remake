@@ -1,0 +1,102 @@
+using System;
+using System.IO;
+using System.Linq;
+using Godot;
+
+internal static class PortableSaves
+{
+    static readonly string Session = Guid.NewGuid().ToString("N");
+    static string? _resolvedGameDir;
+
+    internal static string WritableBaseDirectory()
+    {
+        if (OS.HasFeature("editor")) return ProjectSettings.GlobalizePath("res://..");
+        if (_resolvedGameDir != null) return _resolvedGameDir;
+        string exeDir = Path.GetDirectoryName(OS.GetExecutablePath())!;
+        string probeDir = Directory.Exists(Path.Combine(exeDir, "Saves")) ? Path.Combine(exeDir, "Saves") : exeDir;
+        if (CanWriteDirectory(probeDir)) return _resolvedGameDir = exeDir;
+        string fallback = OS.GetUserDataDir();
+        GD.PushWarning($"Executable folder '{exeDir}' is not writable; using user data folder '{fallback}'.");
+        return _resolvedGameDir = fallback;
+    }
+
+    static bool CanWriteDirectory(string dir)
+    {
+        string probe = Path.Combine(dir, ".ambermoon-probe-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            using (new FileStream(probe, FileMode.CreateNew, System.IO.FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose)) { }
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    internal static string Folder
+    {
+        get
+        {
+            string game;
+            var args = OS.GetCmdlineUserArgs();
+            if (args.Any(arg => arg.StartsWith("--check=")))
+            {
+                string output = args.FirstOrDefault(arg => arg.StartsWith("--out="))?[6..] ?? Path.GetTempPath();
+                var testSession=args.FirstOrDefault(arg=>arg.StartsWith("--save-check-session="))?[21..];
+                game = Path.Combine(output,"save-check-"+(Guid.TryParseExact(testSession,"N",out var id) ? id.ToString("N") : Session));
+            }
+            else
+            {
+                game = WritableBaseDirectory();
+            }
+            string root = Path.Combine(game, "Saves");
+            if (Checkpoint.RegPractice) root = Path.Combine(root, "practice");
+            return Path.GetFullPath(Path.Combine(root, CampaignEdition.SaveFolder));
+        }
+    }
+
+    internal static bool IsLocal(string folder) =>
+        string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)), Folder, StringComparison.OrdinalIgnoreCase);
+
+    internal static NativeSlot? Latest() => NativeSaveSlots.Preferred(Folder,NativeSaveSlots.List(Folder));
+
+    internal static Checkpoint Read(string directory)
+    {
+        if (!CampaignEdition.Advanced || NativeSave.IsAdvancedSlot(directory)) return NativeSaveSlots.Import(directory);
+        var classic=CampaignEdition.ReadOriginal(()=>NativeSaveSlots.Import(directory));
+        return NativeSave.UpgradeClassic(classic);
+    }
+}
+
+public partial class Expedition
+{
+    NativeSlot? _quickSlot;
+
+    internal void RememberLocalSlot(NativeSlot slot)
+    {
+        _quickSlot = null;
+        if (!PortableSaves.IsLocal(Path.GetDirectoryName(slot.Directory)!)) return;
+        try
+        {
+            if (NativeSave.IsAdvancedSlot(slot.Directory)!=CampaignEdition.Advanced) return;
+            _quickSlot=slot;
+            NativeSaveSlots.SelectLocal(slot);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            GD.PushWarning("Could not remember the current save slot: "+e.Message);
+        }
+    }
+
+    internal NativeSlot? QuickLoadSlot() => _quickSlot != null && Directory.Exists(_quickSlot.Directory) ?
+        _quickSlot : PortableSaves.Latest();
+
+    internal void QuickSaveNative()
+    {
+        var state = Checkpoint.Capture(this);
+        var saved = _quickSlot is { Number: <= 30 } && Directory.Exists(_quickSlot.Directory) ?
+            NativeSaveSlots.Replace(state, _quickSlot) : NativeSaveSlots.Export(state, PortableSaves.Folder);
+        RememberLocalSlot(saved);
+    }
+}

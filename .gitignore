@@ -1,0 +1,25 @@
+# Build & export outputs
+Windows/
+Release/
+game/.godot/
+game/bin/
+game/obj/
+**/bin/
+**/obj/
+
+# Runtime user saves & screenshots (keep docs/screenshots/ tracked)
+Saves/
+/screenshots/
+game/screenshots/
+
+# Logs, temporary & IDE/editor files
+*.log
+*.tmp
+*.user
+*.suo
+.vs/
+.idea/
+__pycache__/
+*.pyc
+Thumbs.db
+.DS_Store
