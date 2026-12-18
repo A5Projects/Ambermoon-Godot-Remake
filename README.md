@@ -3,9 +3,8 @@
 A faithful **Godot 4.7.2 (C# / Forward+ Vulkan)** remake of Thalion Software’s 1993 Amiga RPG classic **Ambermoon** — running the complete **Ambermoon.net Advanced 1.33** campaign in English and German with real-time lighting, all-new, OPTIONAL HD artwork, instant Classic/HD art switching in multiple combinations, modern Dusk Stone UI, and bidirectional **Ambermoon.net** save compatibility.
 
 > ### This is very much a BETA version, although feature complete. Feel free to report issues, bugs and ideas.
-> At least the first two will quickly be checked and addressed.
 
-> ### This is the next step from my previous, up-to-date Ambermoon Immersive Edition — an extended version based on Ambermoon.net. It is not a beta version and is a very good way to experience the game in a somewhat modernized way: https://github.com/A5Projects/Ambermoon.net/tree/main
+> ### This is the next step from my previous, Ambermoon Immersive Edition — a modernized (first person controls, world view size) version based on Ambermoon.net.  Closer to the original game. That is not a beta version (issues still checked and addressed): https://github.com/A5Projects/Ambermoon.net/tree/main
 
 ![Ambermoon Title Screen](docs/screenshots/title-screen.png)
 
@@ -13,7 +12,7 @@ A faithful **Godot 4.7.2 (C# / Forward+ Vulkan)** remake of Thalion Software’s
 
 ## Visual Showcase
 
-### Instant Redrawn HD ↔ Classic Switching (`B`, `V`, `P`)
+### Instant Redrawn HD ↔ Classic Switching (`B`, `V`, `P`) - New HD graphics are fully optional
 
 Press **`B`** at any moment during exploration or combat to toggle between Redrawn HD and Classic artwork from the exact same camera angle — or lock **2D**, **3D**, **Scenery**, and **Portraits** independently in the Escape menu.
 
