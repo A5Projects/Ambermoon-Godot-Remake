@@ -119,6 +119,19 @@ internal static class WorldAtlas
     internal static WorldPlace? Find(int id) => Places.Value.ById.GetValueOrDefault(id);
     private static byte[] Bytes(string path) => CampaignEdition.Advanced && Advanced.Value.FileExists(path)
         ? Advanced.Value.ReadFile(path) : Original.Value.ReadFile(path);
+    internal static bool HasAdvancedEntry(string path) => CampaignEdition.Advanced && Advanced.Value.FileExists(path);
+    private static readonly Dictionary<(bool,string),Vector2I> PngSizes = new();
+    internal static Vector2I PngSize(string path)
+    {
+        var key=(CampaignEdition.Advanced,path);
+        if (PngSizes.TryGetValue(key,out var size)) return size;
+        byte[] bytes=Bytes(path);
+        if (bytes.Length<24 || bytes[0]!=0x89 || bytes[1]!=0x50 || bytes[2]!=0x4E || bytes[3]!=0x47)
+            return Vector2I.Zero;
+        int w=(bytes[16]<<24)|(bytes[17]<<16)|(bytes[18]<<8)|bytes[19];
+        int h=(bytes[20]<<24)|(bytes[21]<<16)|(bytes[22]<<8)|bytes[23];
+        return PngSizes[key]=new Vector2I(w,h);
+    }
     internal static T Read<T>(string path) => JsonSerializer.Deserialize<T>(Bytes(path),Json)!;
     private static readonly Dictionary<(bool,bool,int),WorldMap> MapCache = new();
     private static readonly Queue<(bool,bool,int)> MapOrder = new();
@@ -151,6 +164,7 @@ internal static class WorldAtlas
         foreach (var texture in Decoded.Values) texture.Dispose();
         Decoded.Clear();
         Loaded.Clear();
+        PngSizes.Clear();
         _decodedBytes=0;
         foreach (var reader in new[]{Original,Advanced})
             if (reader.IsValueCreated) { reader.Value.Close(); reader.Value.Dispose(); }

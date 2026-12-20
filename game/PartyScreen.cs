@@ -41,6 +41,7 @@ public partial class Expedition
     {
         _selectedMember = Journal.Party.Contains(id) ? id : 1;
         Journal.Party.TextLeader = _selectedMember;
+        if (_railActiveOverride != null && !CombatActive) _railActiveOverride = _selectedMember;
         if (refresh) RefreshParty();
     }
 

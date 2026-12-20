@@ -63,8 +63,82 @@ public partial class RouteCheck
             "res://art/world/overworld/ts06_p09_hd.png",
             "res://art/world/overworld/ts07_p09_hd.png",
             "res://art/world/overworld/ts08_p10_hd.png",
+            "res://art/advanced/world/overworld/ts05_p08_hd.png",
+            "res://art/advanced/world/overworld/ts06_p07_hd.png",
+            "res://art/advanced/world/overworld/ts06_p09_hd.png",
+            "res://art/advanced/world/overworld/ts07_p09_hd.png",
+            "res://art/advanced/world/overworld/ts08_p10_hd.png",
+            "res://art/advanced/world/overworld/ts09_p01_hd.png",
+            "res://art/advanced/world/overworld/ts10_p01_hd.png",
         })
             Check(ResourceLoader.Exists(res), $"Resource exists: {res}");
+
+        // Universal 2D tileset parity audit across ALL 2D maps (overworld + interiors) in the active edition:
+        // verifies exact grid parity, cross-edition provenance (never falling back to Original when Advanced
+        // overrides the base PNG), and per-tile RGB/alpha correlation (0 shifted/scrambled tiles).
+        {
+            var seen = new System.Collections.Generic.HashSet<(int Tileset, int Palette)>();
+            int auditedTilesets = 0, auditedTiles = 0;
+            foreach (var place in WorldAtlas.Maps)
+            {
+                if (place.Is3D) continue;
+                var map = WorldAtlas.Map(place.Id);
+                if (!seen.Add((map.Tileset, map.Palette))) continue;
+                var tiles = WorldAtlas.Read<WorldTiles>($"tiles/{map.Tileset}-{map.Palette}.json");
+                string classicPath = "Original/" + tiles.Atlas;
+                var classicSize = WorldAtlas.PngSize(classicPath);
+                Check(classicSize.X > 0 && classicSize.Y > 0, $"Base PNG header readable for {classicPath} (map {place.Id}).");
+                var hd = WorldInterior.ResolveHdAtlas(tiles);
+                if (hd == null) continue;
+                auditedTilesets++;
+                Check(WorldInterior.AtlasGridMatches(hd, tiles, classicSize),
+                    $"HD atlas {hd.ResourcePath} matches classic grid {classicSize} ({tiles.Columns} cols) for map {place.Id} ({place.Name}).");
+                Check(!WorldInterior.AtlasGridMatches(hd, tiles, new Vector2I(classicSize.X, classicSize.Y + 16)),
+                    $"AtlasGridMatches invariant guard rejects 1-row grid mismatch for {hd.ResourcePath}.");
+                if (WorldAtlas.HasAdvancedEntry(classicPath))
+                    Check(hd.ResourcePath.StartsWith("res://art/advanced/", StringComparison.Ordinal),
+                        $"Advanced map {place.Id} ({place.Name}) uses Advanced HD atlas ({hd.ResourcePath}), never Original fallback.");
+
+                using var classicImg = WorldAtlas.Texture(classicPath, false).GetImage();
+                using var hdImg = hd.GetImage();
+                if (hdImg.IsCompressed()) hdImg.Decompress();
+                if (classicImg.IsCompressed()) classicImg.Decompress();
+                int cols = tiles.Columns;
+                int cTile = classicSize.X / cols;
+                int hTile = hd.GetWidth() / cols;
+                int rows = classicSize.Y / cTile;
+                int scale = hTile / cTile;
+                int badTiles = 0;
+                for (int r = 0; r < rows; r++)
+                for (int c = 0; c < cols; c++)
+                {
+                    double cR = 0, cG = 0, cB = 0, hR = 0, hG = 0, hB = 0;
+                    int cOpaque = 0, hOpaque = 0, bothOpaque = 0, eitherOpaque = 0;
+                    for (int py = 0; py < cTile; py += 2)
+                    for (int px = 0; px < cTile; px += 2)
+                    {
+                        var cp = classicImg.GetPixel(c * cTile + px, r * cTile + py);
+                        var hp = hdImg.GetPixel(c * hTile + px * scale + scale / 2, r * hTile + py * scale + scale / 2);
+                        bool co = cp.A > 0.5f, ho = hp.A > 0.5f;
+                        if (co) { cOpaque++; cR += cp.R; cG += cp.G; cB += cp.B; }
+                        if (ho) { hOpaque++; hR += hp.R; hG += hp.G; hB += hp.B; }
+                        if (co && ho) bothOpaque++;
+                        if (co || ho) eitherOpaque++;
+                    }
+                    if (eitherOpaque < 4) continue;
+                    auditedTiles++;
+                    double iou = (double)bothOpaque / Math.Max(1, eitherOpaque);
+                    double rgbDiff = (cOpaque > 0 && hOpaque > 0)
+                        ? (Math.Abs(cR / cOpaque - hR / hOpaque) + Math.Abs(cG / cOpaque - hG / hOpaque) + Math.Abs(cB / cOpaque - hB / hOpaque)) / 3.0
+                        : 1.0;
+                    if (iou < 0.45 || rgbDiff > 0.20) badTiles++;
+                }
+                Check(badTiles == 0,
+                    $"2D tileset {tiles.Atlas} -> {hd.ResourcePath} has 0 scrambled/shifted tiles ({badTiles} mismatches across {rows * cols} slots).");
+            }
+            Check(auditedTilesets >= (CampaignEdition.Advanced ? 11 : 7) && auditedTiles > 2000,
+                $"Audited all {auditedTilesets} disk HD 2D tilesets ({auditedTiles} active tiles) in {(CampaignEdition.Advanced ? "Advanced" : "Original")}.");
+        }
 
         async Task SnapWorld(string name, int mapId, float yawOffset = 0f, float pitch = 0.06f, int lightSpell = 0, bool noon = true, Vector2I? tile = null, string? dir = null)
         {
@@ -271,6 +345,60 @@ public partial class RouteCheck
             await SnapWorld("cc-black-mountains-lab36", 465, yawOffset: 0.0f, pitch: -0.02f, lightSpell: 34, noon: false);
             await SnapWorld("cc-isdir-cave-lab37", 377, yawOffset: 0.0f, pitch: -0.02f, lightSpell: 34, noon: false);
             await SnapWorld("cc-krondir-cave-lab41", 382, yawOffset: 0.0f, pitch: -0.02f, lightSpell: 34, noon: false);
+
+            // Advanced edition 2D interiors: verify all 4 previously-mismatched Advanced tilesets
+            // (ts05_p08 Gate House 292, ts06_p09 Burnville 286/287/288, ts07_p09 Folterkeller 293, ts08_p10 Gemstone Inn 336)
+            // load their matching Advanced 64px _hd.png atlas and match Classic layout cleanly.
+            foreach (var (mapId, expectedAtlas, capBase, label) in new[] {
+                (287, "res://art/advanced/world/overworld/ts06_p09_hd.png", "cc-adv-haus-der-kuenste", "Burnville Haus der Künste"),
+                (288, "res://art/advanced/world/overworld/ts06_p09_hd.png", "cc-adv-taverne-kaktus", "Burnville Taverne zum Kaktus"),
+                (286, "res://art/advanced/world/overworld/ts06_p09_hd.png", "", "Burnville House of the Healers"),
+                (292, "res://art/advanced/world/overworld/ts05_p08_hd.png", "", "Gate House (ts05_p08)"),
+                (293, "res://art/advanced/world/overworld/ts07_p09_hd.png", "", "Luminor's Torture Chamber (ts07_p09)"),
+                (336, "res://art/advanced/world/overworld/ts08_p10_hd.png", "", "Gemstone Inn (ts08_p10)"),
+            })
+            {
+                Check(g.GoTo(mapId), $"Enter Advanced 2D interior {label} (Map {mapId}).");
+                await Frames(3);
+                var room = g.World!.GetChildren().OfType<WorldInterior>().Single();
+                Check(room.AtlasResourcePath == expectedAtlas && room.AtlasTilePixels == 64 && room.WalkerResourcePath == "res://art/house/redrawn_walker.png",
+                    $"{label} uses Advanced HD atlas ({room.AtlasResourcePath}, {room.AtlasTilePixels}px) and HD player sprite ({room.WalkerResourcePath}).");
+                Image? modernImg = null;
+                if (Rendered && capBase.Length > 0)
+                {
+                    modernImg = await TownFrame(g.World.GetViewport());
+                    Check(modernImg.SavePng(Path.Combine(_out, capBase + "-modern.png")) == Error.Ok, "Captured " + capBase + "-modern");
+                }
+                await Tap(Key.B);
+                await Frames(3);
+                Check(room.WalkerResourcePath == "" && room.AtlasTilePixels == 16,
+                    $"{label} Classic mode (B) restores original sprite and 16px tiles ({room.AtlasTilePixels}px).");
+                if (Rendered && capBase.Length > 0 && modernImg != null)
+                {
+                    using var classicImg = await TownFrame(g.World.GetViewport());
+                    Check(classicImg.SavePng(Path.Combine(_out, capBase + "-classic.png")) == Error.Ok, "Captured " + capBase + "-classic");
+                    // Verify Modern and Classic render the exact same room layout (low mean RGB delta across interior viewport)
+                    int w = Math.Min(modernImg.GetWidth(), classicImg.GetWidth());
+                    int h = Math.Min(modernImg.GetHeight(), classicImg.GetHeight());
+                    double diffSum = 0; int samples = 0;
+                    for (int y = h * 12 / 100; y < h * 90 / 100; y += 8)
+                    for (int x = w * 18 / 100; x < w * 95 / 100; x += 8)
+                    {
+                        var mp = modernImg.GetPixel(x, y);
+                        var cp = classicImg.GetPixel(x, y);
+                        diffSum += (Math.Abs(mp.R - cp.R) + Math.Abs(mp.G - cp.G) + Math.Abs(mp.B - cp.B)) / 3.0;
+                        samples++;
+                    }
+                    double meanDiff = diffSum / Math.Max(1, samples);
+                    Check(meanDiff < 0.09,
+                        $"{label} Modern vs Classic rendered layout matches cleanly (mean RGB delta={meanDiff:F3} < 0.09; zero scrambled tiles).");
+                    modernImg.Dispose();
+                }
+                await Tap(Key.B);
+                await Frames(2);
+                Check(room.AtlasResourcePath == expectedAtlas && room.AtlasTilePixels == 64,
+                    $"{label} restores Advanced HD atlas ({room.AtlasResourcePath}) after B toggle.");
+            }
         }
 
         q.ClearActiveBuffs();

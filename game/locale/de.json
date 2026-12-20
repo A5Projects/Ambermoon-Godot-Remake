@@ -1362,5 +1362,11 @@
   "Landmark": "Aussicht",
   "Choose any field in the target row.": "Wähle ein beliebiges Feld der Zielreihe.",
   "Click anywhere on the grid to target all enemies.": "Klicke irgendwo auf das Raster, um alle Gegner zu treffen.",
-  "Click anywhere on the grid to target the whole party.": "Klicke irgendwo auf das Raster, um die ganze Gruppe zu treffen."
+  "Click anywhere on the grid to target the whole party.": "Klicke irgendwo auf das Raster, um die ganze Gruppe zu treffen.",
+  "First-person mouse": "Maus in 3D-Ansicht",
+  "Mouse look (3D)": "Mausblick (3D)",
+  "Free cursor (click mode)": "Freier Mauszeiger (Klickmodus)",
+  "Toggle between 3D mouse look and free cursor click mode": "Zwischen 3D-Mausblick und freiem Mauszeiger umschalten",
+  "Hotkey: {0} in 3D view — switch back to Mouse look anytime.": "Taste {0} in 3D-Ansicht — jederzeit zurück zu Mausblick.",
+  "1–6 / Click portrait": "1–6 / Porträt klicken"
 }

@@ -57,6 +57,7 @@ internal partial class WorldInterior : Node2D
     readonly int _worldKind;
     internal float Zoom => _zoom;
     internal string WalkerResourcePath => _walker?.ResourcePath ?? "";
+    internal string AtlasResourcePath => _atlas?.ResourcePath ?? "";
     internal int AtlasTilePixels => _atlas == null ? 0 : _atlas.GetWidth() / _tiles.Columns;
     internal void SetLeftGutter(float pixels)
     {
@@ -129,13 +130,39 @@ internal partial class WorldInterior : Node2D
         _hasScheduledActors=AnyScheduledActors();
         QueueRedraw();
     }
-    static Texture2D? LoadOverworldHd(string fileName)
+    static Texture2D? LoadOverworldHd(string fileName, bool allowFallbackToOriginal = true)
     {
         string basePath = "res://art/world/overworld/" + fileName;
         string editionPath = CampaignEdition.Path(basePath);
         if (ResourceLoader.Exists(editionPath)) return GD.Load<Texture2D>(editionPath);
-        if (editionPath != basePath && ResourceLoader.Exists(basePath)) return GD.Load<Texture2D>(basePath);
+        if (allowFallbackToOriginal && editionPath != basePath && ResourceLoader.Exists(basePath)) return GD.Load<Texture2D>(basePath);
         return null;
+    }
+
+    internal static bool AtlasGridMatches(Texture2D hd, WorldTiles tiles, Vector2I classicSize)
+    {
+        if (tiles.Columns <= 0 || classicSize.X <= 0 || classicSize.Y <= 0) return false;
+        if (classicSize.X % tiles.Columns != 0) return false;
+        int classicTilePx = classicSize.X / tiles.Columns;
+        if (classicTilePx <= 0 || classicSize.Y % classicTilePx != 0) return false;
+        int hdW = hd.GetWidth(), hdH = hd.GetHeight();
+        if (hdW <= 0 || hdH <= 0 || hdW % tiles.Columns != 0) return false;
+        int hdTilePx = hdW / tiles.Columns;
+        return hdTilePx >= classicTilePx
+            && (long)hdW * classicTilePx == (long)classicSize.X * hdTilePx
+            && (long)hdH * classicTilePx == (long)classicSize.Y * hdTilePx;
+    }
+
+    internal static Texture2D? ResolveHdAtlas(WorldTiles tiles)
+    {
+        string stem = System.IO.Path.GetFileNameWithoutExtension(tiles.Atlas);
+        string classicPath = "Original/" + tiles.Atlas;
+        // Never fall back from an Advanced map to an Original _hd.png when Advanced supplies
+        // its own base tileset PNG, because Advanced adds/reorders slots even at matching sizes.
+        bool editionHasOwnBase = WorldAtlas.HasAdvancedEntry(classicPath);
+        Texture2D? candidate = LoadOverworldHd(stem + "_hd.png", allowFallbackToOriginal: !editionHasOwnBase);
+        if (candidate == null) return null;
+        return AtlasGridMatches(candidate, tiles, WorldAtlas.PngSize(classicPath)) ? candidate : null;
     }
 
     public void SetArtwork(Artwork mode)
@@ -147,12 +174,7 @@ internal partial class WorldInterior : Node2D
             return tex;
         }
         _redrawnSurface = mode == Artwork.Redrawn && _place.Surface;
-        Texture2D? hdAtlas = null;
-        if (mode == Artwork.Redrawn)
-        {
-            string stem = System.IO.Path.GetFileNameWithoutExtension(_tiles.Atlas);
-            hdAtlas = LoadOverworldHd(stem + "_hd.png");
-        }
+        Texture2D? hdAtlas = mode == Artwork.Redrawn ? ResolveHdAtlas(_tiles) : null;
         _atlas = hdAtlas ?? Get(_tiles.Atlas);
 
         bool smallPlayer = SmallPlayer;
@@ -166,7 +188,7 @@ internal partial class WorldInterior : Node2D
             }
             else if (ResourceLoader.Exists("res://art/house/redrawn_walker.png"))
             {
-                // Use the consistent hand-painted Modern 2D player sprite across ALL 2D interiors
+                // Use the consistent Modern 2D player sprite across ALL 2D interiors
                 // (Burnville houses, Luminor's Torture Chamber, Gemstone, Morag, etc.) so the player
                 // never reverts to the classic pixel-art walker on palettes without a custom sheet.
                 hdWalker = GD.Load<Texture2D>("res://art/house/redrawn_walker.png");
@@ -177,8 +199,17 @@ internal partial class WorldInterior : Node2D
 
         if (CampaignTransport.Uses(_map.Id))
         {
-            Texture2D? hdVehicles = mode == Artwork.Redrawn ? LoadOverworldHd($"vehicles-{_map.Palette}_hd.png") : null;
-            _vehicles = hdVehicles ?? GD.Load<Texture2D>(CampaignEdition.Path($"res://art/transport/vehicles-{_map.Palette}.png"));
+            string classicVehiclesPath = CampaignEdition.Path($"res://art/transport/vehicles-{_map.Palette}.png");
+            Texture2D classicVehicles = GD.Load<Texture2D>(classicVehiclesPath);
+            Texture2D? hdVehicles = null;
+            if (mode == Artwork.Redrawn)
+            {
+                bool editionHasOwnVehicles = CampaignEdition.Advanced && ResourceLoader.Exists(classicVehiclesPath);
+                Texture2D? candidate = LoadOverworldHd($"vehicles-{_map.Palette}_hd.png", allowFallbackToOriginal: !editionHasOwnVehicles);
+                if (candidate != null && (long)candidate.GetWidth() * classicVehicles.GetHeight() == (long)classicVehicles.GetWidth() * candidate.GetHeight())
+                    hdVehicles = candidate;
+            }
+            _vehicles = hdVehicles ?? classicVehicles;
         }
         _people=_map.NpcGfxIndex>0 ? Get($"textures/sprites2d/npc2d_p{_map.Palette:00}.png"):null;
         QueueRedraw();

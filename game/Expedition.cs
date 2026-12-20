@@ -73,6 +73,17 @@ public partial class Expedition : Control
     private bool _freeMouseHold;
     private bool _freeMouseToggled;
     internal bool FreeMouseActive => _freeMouseHold || _freeMouseToggled;
+    internal bool FreeMouseToggled => _freeMouseToggled;
+
+    internal void SetFreeMouseToggled(bool free)
+    {
+        if (_freeMouseToggled == free && (free || !_freeMouseHold)) return;
+        _freeMouseToggled = free;
+        if (!free) _freeMouseHold = false;
+        UpdatePointer();
+        RefreshQuickMouseHint();
+        Notify(free ? "Mouse cursor freed" : "Mouse look active");
+    }
 
     public override void _Ready()
     {
@@ -908,6 +919,16 @@ public partial class Expedition : Control
             GetViewport().SetInputAsHandled();
             return;
         }
+        // Top-row 1–6 (without modifiers) select the corresponding party member portrait
+        // during exploration and portrait-rail views (unless explicitly bound to another action).
+        if (!typingInField && !subModalActive && noMods && !key.ShiftPressed &&
+            key.Keycode is >= Key.Key1 and <= Key.Key6 &&
+            !binds.IsExplicitlyBound(InputBinding.OfKey(key.Keycode)) &&
+            TrySelectPartySlot((int)(key.Keycode - Key.Key1)))
+        {
+            GetViewport().SetInputAsHandled();
+            return;
+        }
         if (key.CtrlPressed && !key.AltPressed && key.Keycode == Key.S && Page == "")
         {
             try { Checkpoint.Save(this); Notify("Journey saved"); }
@@ -948,6 +969,27 @@ public partial class Expedition : Control
             default: return;
         }
         GetViewport().SetInputAsHandled();
+    }
+
+    private bool TrySelectPartySlot(int index)
+    {
+        if ((uint)index >= (uint)Journal.Party.Members.Count) return false;
+        if (Page != "" && !_pickingTalkTarget && _railPick == null && _lootSheet == null) return false;
+        int id = Journal.Party.Members[index];
+        if (_pickingTalkTarget)
+        {
+            if (id != 1) { _pickingTalkTarget = false; RefreshParty(); TalkTo(-id); }
+            else Notify("Choose a companion to speak with.");
+            return true;
+        }
+        if (_railPick != null)
+        {
+            _railPick(id);
+            return true;
+        }
+        SelectMember(id);
+        _lootSheet?.ReceiveWith(Journal.Vitals.InventoryFor(id));
+        return true;
     }
 
     private void Interact()

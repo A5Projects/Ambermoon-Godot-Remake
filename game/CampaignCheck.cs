@@ -45,7 +45,7 @@ public partial class RouteCheck
 
         Check(town.RestorePose(new(27.5f,16.5f),-Mathf.Pi/2,0),"Face the shop door from the east alley");
         await Tap(Key.Space);
-        if (g.Page=="store-closed") await Tap(Key.Enter);
+        if (g.Page=="store-closed") { PressPartyButton("Wait until opening"); await Frames(2); }
         Check(g.Page=="trader","The Spannenberg merchant opens from its original map entrance");
         await Capture("spannenberg-trader");
         await Tap(Key.Escape);

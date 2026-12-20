@@ -519,7 +519,7 @@ public partial class Expedition
 
         if (_freeMouseToggled)
         {
-            _quickMouseHint.Text = GameText.German ? $"Maus frei ({toggleKey})" : $"Mouse free ({toggleKey})";
+            _quickMouseHint.Text = GameText.German ? $"{toggleKey} - Mausblick" : $"{toggleKey} - Mouse look";
             _quickMouseHint.AddThemeColorOverride("font_color", Gold);
         }
         else if (_freeMouseHold)
@@ -674,10 +674,7 @@ public partial class Expedition
             !(input is InputEventKey { CtrlPressed: true } kt1 && kt1.Keycode != Key.Ctrl) &&
             !(input is InputEventKey { AltPressed: true } kt2 && kt2.Keycode != Key.Alt))
         {
-            _freeMouseToggled = !_freeMouseToggled;
-            UpdatePointer();
-            RefreshQuickMouseHint();
-            Notify(_freeMouseToggled ? "Mouse cursor freed" : "Mouse look active");
+            SetFreeMouseToggled(!_freeMouseToggled);
             return true;
         }
 

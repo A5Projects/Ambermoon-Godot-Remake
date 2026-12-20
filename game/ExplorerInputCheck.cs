@@ -135,6 +135,177 @@ public partial class RouteCheck
             savedPreferences.Save();
         }
 
+        await CheckV031Qol();
+
+        async Task CheckV031Qol()
+        {
+            var g = _game;
+            var q = g.Journal;
+
+            // 1. KeyBindings schema 3 -> 4 safe non-destructive migration
+            using (var v3 = new ConfigFile())
+            {
+                v3.SetValue("keybindings", "schema", 3);
+                v3.SetValue("keybindings", "Wait", "Key:Key5");
+                v3.SetValue("keybindings", "Transport", "Key:T");
+                v3.SetValue("keybindings", "Inventory", "Key:B");
+                var kb = new KeyBindings();
+                kb.LoadFrom(v3);
+                Check(kb.Get(BindAction.Wait).Primary == InputBinding.OfKey(Key.T) &&
+                      kb.Get(BindAction.Transport).Primary == InputBinding.OfKey(Key.F) &&
+                      kb.Get(BindAction.Inventory).Primary == InputBinding.OfKey(Key.B),
+                    "Schema < 4 migrates default Wait (5->T) and Transport (T->F) without touching custom bindings");
+            }
+            using (var v3Custom = new ConfigFile())
+            {
+                v3Custom.SetValue("keybindings", "schema", 3);
+                v3Custom.SetValue("keybindings", "Wait", "Key:Key5");
+                v3Custom.SetValue("keybindings", "Transport", "Key:Z");
+                var kb = new KeyBindings();
+                kb.LoadFrom(v3Custom);
+                Check(kb.Get(BindAction.Wait).Primary == InputBinding.OfKey(Key.T) &&
+                      kb.Get(BindAction.Transport).Primary == InputBinding.OfKey(Key.Z),
+                    "Schema < 4 migrates untouched Wait (5->T) while preserving custom Transport binding");
+            }
+            using (var v3Conflict = new ConfigFile())
+            {
+                v3Conflict.SetValue("keybindings", "schema", 3);
+                v3Conflict.SetValue("keybindings", "Wait", "Key:Key5");
+                v3Conflict.SetValue("keybindings", "Transport", "Key:T");
+                v3Conflict.SetValue("keybindings", "Interact", "Key:F");
+                var kb = new KeyBindings();
+                kb.LoadFrom(v3Conflict);
+                Check(kb.Get(BindAction.Interact).Primary == InputBinding.OfKey(Key.F) &&
+                      kb.Get(BindAction.Transport).Primary == InputBinding.OfKey(Key.T) &&
+                      kb.Get(BindAction.Wait).Primary == InputBinding.OfKey(Key.Key5),
+                    "Schema < 4 avoids creating key conflicts when F is already bound elsewhere");
+            }
+            using (var v4Explicit = new ConfigFile())
+            {
+                v4Explicit.SetValue("keybindings", "schema", 4);
+                v4Explicit.SetValue("keybindings", "Wait", "Key:Key5");
+                v4Explicit.SetValue("keybindings", "Transport", "Key:T");
+                var kb = new KeyBindings();
+                kb.LoadFrom(v4Explicit);
+                Check(kb.Get(BindAction.Wait).Primary == InputBinding.OfKey(Key.Key5) &&
+                      kb.Get(BindAction.Transport).Primary == InputBinding.OfKey(Key.T),
+                    "Schema 4 preserves players who explicitly rebind Wait=5 and Transport=T");
+            }
+
+            // 2. Settings -> Controls live First-person mouse toggle synced with C
+            Check(g.GoTo(263), "Enter Spannenberg for v0.3.1 QoL verification");
+            await Frames(3);
+            Check(!g.FreeMouseToggled && Captured(), "Spannenberg starts in captured 3D mouse look");
+            await Tap(Key.C);
+            await Frames(2);
+            Check(g.FreeMouseToggled && !Captured(), "Pressing C activates free cursor mode");
+            await Tap(Key.F10);
+            await Frames(2);
+            Click("ControlsSettings");
+            await Frames(2);
+            var toggleBtn = g.FindChildren("FirstPersonMouseToggle", "Button", true, false).OfType<Button>().Single(b => b.IsVisibleInTree());
+            Check(toggleBtn.Text == GameText.T("Free cursor (click mode)"),
+                $"Settings -> Controls reflects active free cursor mode ('{toggleBtn.Text}')");
+            await Capture("settings-controls-free-cursor");
+            ButtonAt(toggleBtn.GetGlobalRect().GetCenter(), MouseButton.Left);
+            await Frames(2);
+            Check(!g.FreeMouseToggled && toggleBtn.Text == GameText.T("Mouse look (3D)"),
+                $"Clicking FirstPersonMouseToggle switches back to Mouse look ('{toggleBtn.Text}')");
+            await Capture("settings-controls-mouse-look");
+            await Tap(Key.Escape);
+            await Frames(2);
+            Check(g.Page == "" && !g.FreeMouseToggled && Captured(),
+                "Closing Settings after selecting Mouse look immediately resumes captured 3D mouse look");
+            await Tap(Key.F10);
+            await Frames(2);
+            Click("ControlsSettings");
+            await Frames(2);
+            toggleBtn = g.FindChildren("FirstPersonMouseToggle", "Button", true, false).OfType<Button>().Single(b => b.IsVisibleInTree());
+            ButtonAt(toggleBtn.GetGlobalRect().GetCenter(), MouseButton.Left);
+            await Frames(2);
+            Check(g.FreeMouseToggled && toggleBtn.Text == GameText.T("Free cursor (click mode)"),
+                "Clicking FirstPersonMouseToggle again re-enables free cursor mode");
+            await Tap(Key.Escape);
+            await Frames(2);
+            Check(g.Page == "" && g.FreeMouseToggled && !Captured(),
+                "Closing Settings after selecting Free cursor keeps the pointer free");
+            await Tap(Key.C);
+            await Frames(2);
+            Check(!g.FreeMouseToggled && Captured(), "Pressing C returns cleanly to captured mouse look");
+
+            // 3. Closed trader dialog: Enter defaults to Leave (no clock advance); Wait until opening advances time
+            QuestHour(3);
+            Check(g.Town!.RestorePose(new(27.5f, 16.5f), -Mathf.Pi / 2, 0), "Face Spannenberg merchant door at 03:00");
+            await Frames(2);
+            await Tap(Key.Space);
+            await Frames(2);
+            Check(g.Page == "store-closed", "Closed merchant opens after-hours dialog");
+            await Capture("store-closed-default");
+            int slotBefore = q.Party.TimeSlot;
+            await Tap(Key.Enter);
+            await Frames(2);
+            Check(g.Page == "" && q.Party.TimeSlot == slotBefore,
+                "Pressing Enter on a closed shop leaves without advancing the clock");
+            await Tap(Key.Space);
+            await Frames(2);
+            Check(g.Page == "store-closed", "Reopening closed merchant shows the notice again");
+            PressPartyButton("Wait until opening");
+            await Frames(3);
+            Check(g.Page == "trader" && q.Party.TimeSlot != slotBefore,
+                "Clicking Wait until opening advances time and enters the merchant");
+            await Tap(Key.Escape);
+            await Frames(2);
+
+            // 4. Keys 1-6 select party portraits, Alt+1-6 opens Inventory, T opens Wait, F toggles Transport
+            q.Party.Join(8);
+            q.Party.Join(10);
+            g.SelectMember(1);
+            await Frames(2);
+            await Tap(Key.Key2);
+            Check(g.SelectedMemberId == 8 && g.Page == "", "Key 2 selects second party member (Egil) during exploration");
+            await Tap(Key.Key3);
+            Check(g.SelectedMemberId == 10 && g.Page == "", "Key 3 selects third party member (Nelvin) during exploration");
+            await Tap(Key.Key1);
+            Check(g.SelectedMemberId == 1 && g.Page == "", "Key 1 selects first party member (Thalion) during exploration");
+            await Tap(Key.Key5);
+            Check(g.Page == "" && g.SelectedMemberId == 1, "Key 5 no longer opens Wait and safely ignores empty party slot 5");
+
+            await TapAlt(Key.Key2);
+            Check(g.Page == "inventory" && g.SelectedMemberId == 8, "Alt+2 still opens Egil's inventory directly");
+            await Tap(Key.Key3);
+            Check(g.Page == "inventory" && g.SelectedMemberId == 10, "Key 3 switches active portrait directly inside Inventory");
+            await Tap(Key.Escape);
+            await Frames(2);
+            Check(g.Page == "", "Escape returns from Inventory to exploration");
+
+            await Tap(Key.T);
+            await Frames(2);
+            Check(g.Page == "wait", "Key T opens Wait (1 hour) dialog");
+            await Tap(Key.Escape);
+            await Frames(2);
+            Check(g.Page == "", "Escape closes Wait dialog cleanly");
+
+            var raft = q.Travel.Parked.Single(t => t.Type == "Raft");
+            Check(g.GoTo(raft.Map, new(raft.X, raft.Y)), "Stand on parked raft on Lyramion overworld");
+            await Frames(2);
+            await Tap(Key.F);
+            await Frames(2);
+            Check(q.Travel.Mode == TravelMode.Raft, "Key F boards the raft underfoot");
+            await Tap(Key.F);
+            await Frames(2);
+            Check(q.Travel.Mode == TravelMode.Walk, "Key F disembarks the raft back to walking");
+
+            async Task TapAlt(Key key)
+            {
+                Input.ParseInputEvent(new InputEventKey { Keycode = key, PhysicalKeycode = key, AltPressed = true, Pressed = true });
+                Input.FlushBufferedEvents();
+                await Frames(1);
+                Input.ParseInputEvent(new InputEventKey { Keycode = key, PhysicalKeycode = key, AltPressed = true, Pressed = false });
+                Input.FlushBufferedEvents();
+                await Frames(2);
+            }
+        }
+
         async Task Change(string tab,params string[] controls)
         {
             await Tap(Key.F10);

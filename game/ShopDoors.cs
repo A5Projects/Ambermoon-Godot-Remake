@@ -98,13 +98,15 @@ public partial class Expedition
         {
             var texts=WorldAtlas.Map(MapId).Texts;
             string message=shop.ClosedTextIndex is int n && (uint)n<texts.Length ? Journal.FormatText(texts[n]) : GameText.T("The shop is closed.");
-            ShowPage("store-closed",title,GameText.F($"{message}\n\nHours   {shop.OpeningHour:00}:00 – {closing:00}:00"),null,"Wait until opening",()=>
-            {
-                int slots=(288+shop.OpeningHour*12-Journal.Party.TimeSlot)%288;
-                if(AdvanceWaitingTime(slots)) return;
-                _awaitNeutral=MovingKeyHeld();
-                EnterStore(shop);
-            },"Leave",ClosePage);
+            ShowPage("store-closed",title,GameText.F($"{message}\n\nHours   {shop.OpeningHour:00}:00 – {closing:00}:00"),null,
+                "Leave",ClosePage,
+                "Wait until opening",()=>
+                {
+                    int slots=(288+shop.OpeningHour*12-Journal.Party.TimeSlot)%288;
+                    if(AdvanceWaitingTime(slots)) return;
+                    _awaitNeutral=MovingKeyHeld();
+                    EnterStore(shop);
+                });
             return;
         }
         if (shop.PlaceType is "Merchant" or "Library") { OpenTrader(stock); return; }

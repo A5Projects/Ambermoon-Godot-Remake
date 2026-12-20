@@ -26,7 +26,7 @@ public partial class RouteCheck
             "Space boards the facing raft, lands on its tile and removes its parked sprite");
         await Tap(Key.B); await Tap(Key.B);
         Check(travel.Mode==TravelMode.Raft,"Comparing artwork keeps the current transport");
-        Checkpoint.Save(g); await Tap(Key.T); await Tap(Key.F9);
+        Checkpoint.Save(g); await Tap(Key.F); await Tap(Key.F9);
         Check(travel.Mode==TravelMode.Raft && travel.At(171,20,40)==null,"Reload restores the occupied raft without a second copy at its berth");
         var map=WorldAtlas.Map(171);
         var adjacent=WorldAtlas.Adjacent(WorldAtlas.Find(171)!,Vector2I.Right)!.Value;
@@ -41,9 +41,9 @@ public partial class RouteCheck
         await Tap(Key.Space);
         Check(travel.Mode==TravelMode.Walk && travel.At(171,20,40)?.Type=="Raft" && !travel.CanSpawn(171,20,40),
             "Space disembarks and restores one parked raft at that square");
-        await Tap(Key.T);
-        Check(travel.Mode==TravelMode.Raft,"T still boards the raft underfoot");
-        await Tap(Key.T);
+        await Tap(Key.F);
+        Check(travel.Mode==TravelMode.Raft,"F still boards the raft underfoot");
+        await Tap(Key.F);
 
         var ship=travel.Parked.First(t=>t.Type=="Ship");
         (shore,facing)=Approach(ship);

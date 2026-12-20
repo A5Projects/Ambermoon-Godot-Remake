@@ -362,7 +362,7 @@ public partial class RouteCheck
         await WalkUntil(()=>g.World!.Feet.Y<21.99f,"Step onto the raft's authored square");
         KeyState(Key.W,false);
         await Frames(18);
-        await Tap(Key.T);
+        await Tap(Key.F);
         Check(q.Travel.Mode==TravelMode.Raft && q.Travel.At(467,29,21)==null,
             "Board the placed raft through the normal controls");
 
@@ -382,7 +382,7 @@ public partial class RouteCheck
             finally { KeyState(key,false); }
             await Frames(21);
         }
-        await Tap(Key.T);
+        await Tap(Key.F);
         Check(q.Travel.Mode==TravelMode.Walk && q.Travel.At(467,22,15)?.Type=="Raft",
             "Sail to the next landing and leave the raft there");
         await TriggerQuestUse(377,3,6,"Use");

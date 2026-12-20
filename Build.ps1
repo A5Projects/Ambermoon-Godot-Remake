@@ -96,7 +96,7 @@ try {
         Copy-Item -Recurse -Force -LiteralPath (Join-Path $PSScriptRoot 'notices') -Destination $releaseDir
 
         $releaseReadme = @"
-AMBERMOON GODOT REMAKE v0.3.0 (Beta) — Godot 4.7.2 .NET / Advanced 1.33 Campaign
+AMBERMOON GODOT REMAKE v0.3.1 (Beta) — Godot 4.7.2 .NET / Advanced 1.33 Campaign
 ================================================================================
 https://github.com/A5Projects/Ambermoon-Godot-Remake
 
@@ -129,22 +129,25 @@ KEY CONTROLS (all remappable in Esc -> Settings -> Keybindings)
                      across overworld map borders)
   Mouse / Q & E      Look / turn in first person
   Shift / CapsLock   Sprint / toggle sprint
-  Space / Enter      Interact, talk, open chest/door, or confirm
+  Space / Enter      Interact, talk, open chest/door, or confirm (closed shop
+                     dialogs default to Leave on Enter so time is not skipped)
   Right Mouse        Context menu for nearby interactions
-  X (hold) / C       Free mouse cursor in first-person views
+  X (hold) / C       Free mouse cursor in first-person views (or switch anytime
+                     in Esc -> Settings -> Controls -> First-person mouse)
   Tab / Middle Mouse Centered action wheel (radial quick menu)
   H / Num 1-9        Toggle / use bottom-right 9-block quick action HUD
+  1 - 6              Select party member 1-6 portrait
+  Alt+1 - Alt+6      Open party member 1-6 inventory directly
   I / F8             Inventory & character sheet (with Sort stack combiner and
                      double-click to Use/Equip) / Party & formation
-  Alt+1 - Alt+6      Open party member 1-6 inventory directly
   Right-click - / +  Jump straight to Min (1) or Max in Trade / Chest / Drop /
                      Gold & Ration quantity pickers
   J (or F7)          Quest journal
   M / G              Local automap in 3D towns & dungeons, or painted Lyramion
                      World Map on the overworld (when carried) / Fast travel
-  R / 5              Camp (magic, scrolls, portrait status icons, and item
-                     transfers always available) / Wait hours
-  T                  Board or dismount transport
+  R / T              Camp (magic, scrolls, portrait status icons, and item
+                     transfers always available) / Wait (1 hour)
+  F                  Board or dismount transport
   F5 / Ctrl+S        Quicksave (dedicated top-pinned Quicksave slot)
   F9                 Quickload (works in exploration, combat, and Game Over)
   U                  Toggle Auto-Battle in combat (skips 2D spell/death FX)
@@ -157,6 +160,9 @@ GRAPHICS, COMBAT & GAMEPLAY OPTIONS
   P                  Switch Classic mode between Classic 2x and Original pixels
   V                  Toggle 3D scenery sprites between New 2D and Classic 2D
   Escape menu locks  Toggle and lock 2D, 3D, Scenery, and Portraits independently
+  Settings -> Controls -> First-person mouse:
+                     Toggle directly between Mouse look (3D) and Free cursor
+                     (click mode) anytime.
   Settings -> Display -> Dungeon GI:
                      High (SDFGI) enables dynamic dungeon bounce lighting (default);
                      Standard uses lighter clustered firelight for mid-range GPUs.

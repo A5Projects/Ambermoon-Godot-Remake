@@ -10,7 +10,8 @@ internal static class SettingsPanel
         bool combat, Action applyDisplay, Action<string> report,
         Action? applyFirstPersonView = null, Action? applyHud = null, Rect2I? bounds = null,
         Action? openConsole = null, int initialTab = -1, Control? modalHost = null,
-        Action? onBindingsChanged = null, Action<int>? onTabChanged = null)
+        Action? onBindingsChanged = null, Action<int>? onTabChanged = null,
+        Func<bool>? getFreeMouse = null, Action<bool>? setFreeMouse = null)
     {
         var rect = bounds ?? new Rect2I(118, 59, 724, 482);
         var panel = StoneUi.Panel(parent, rect.Position.X, rect.Position.Y, rect.Size.X, rect.Size.Y, inset: false, brass: true);
@@ -32,6 +33,7 @@ internal static class SettingsPanel
         int innerW = bw - 28;
         int innerH = bh - 20;
         int active = -1;
+        bool hasMouseModeToggle = getFreeMouse != null && setFreeMouse != null;
 
         void Choose(int tab, bool force = false)
         {
@@ -87,6 +89,40 @@ internal static class SettingsPanel
                     preferences.View = preferences.View with { Pitch = (PitchLimit)v };
                     applyFirstPersonView?.Invoke();
                 });
+                if (hasMouseModeToggle)
+                {
+                    int top = RowTop(6);
+                    int h = RowStep() - 4;
+                    CaptionAt(top, h, "First-person mouse");
+                    int ctrlLeft = Math.Max(220, innerW - 386);
+                    int btnW = innerW - ctrlLeft;
+                    Button? mouseBtn = null;
+                    void RefreshMouseBtn(bool free)
+                    {
+                        if (mouseBtn == null || !GodotObject.IsInstanceValid(mouseBtn)) return;
+                        mouseBtn.Text = GameText.T(free ? "Free cursor (click mode)" : "Mouse look (3D)");
+                        var bg = free ? new Color("#4a4835") : StoneUi.TileBg;
+                        var border = free ? StoneUi.Brass : StoneUi.BevelHi;
+                        mouseBtn.AddThemeStyleboxOverride("normal", StoneUi.MakeBarStyle(bg, border, false));
+                        mouseBtn.AddThemeColorOverride("font_color", free ? StoneUi.Amber : StoneUi.Ivory);
+                    }
+                    bool initialFree = getFreeMouse!();
+                    mouseBtn = StoneUi.BarButton(body, initialFree ? "Free cursor (click mode)" : "Mouse look (3D)",
+                        ctrlLeft, top + 1, btnW, h - 2, () =>
+                        {
+                            bool next = !getFreeMouse!();
+                            setFreeMouse!(next);
+                            RefreshMouseBtn(next);
+                        },
+                        name: "FirstPersonMouseToggle",
+                        accent: initialFree,
+                        tip: "Toggle between 3D mouse look and free cursor click mode",
+                        fontSize: 13);
+                    RefreshMouseBtn(initialFree);
+                    string toggleKey = preferences.Bindings.PrimaryLabel(BindAction.FreeMouseToggle);
+                    StoneUi.Body(body, GameText.F($"Hotkey: {toggleKey} in 3D view — switch back to Mouse look anytime."),
+                        0, top + h + 5, innerW, 16, 11, StoneUi.Muted, wrap: false, translate: false);
+                }
             }
             if (tab == 2)
             {
@@ -320,7 +356,7 @@ internal static class SettingsPanel
         }
 
         int RowStep() => active == 0 ? Math.Clamp((bh - 24) / 9, 28, 40)
-            : active == 1 ? Math.Clamp((bh - 24) / 6, 36, 46)
+            : active == 1 ? (hasMouseModeToggle ? Math.Clamp((bh - 42) / 7, 34, 41) : Math.Clamp((bh - 24) / 6, 36, 46))
             : 46;
         int RowTop(int row) => row * RowStep();
 

@@ -404,7 +404,7 @@ public partial class Expedition
         [
             (moveKey, "Walk"), ("Hold left mouse", "Walk toward pointer in 2D"), (lookKey, "Look / turn in first person"),
             ("Right mouse", "Context actions"), (interactKey, "Interact or continue"), ("Esc", "Party menu / back"),
-            ("Q / E", "Switch menu tabs"), ("Click portrait", "Select party member"), ("Right-click portrait", "Open member inventory"), ("Drag item to portrait", "Give item to companion"),
+            ("Q / E", "Switch menu tabs"), ("1–6 / Click portrait", "Select party member"), ("Right-click portrait", "Open member inventory"), ("Drag item to portrait", "Give item to companion"),
             ($"{b.PrimaryLabel(BindAction.Inventory)} / {b.PrimaryLabel(BindAction.Party)}", "Inventory / party"),
             ("Alt+1–6", "Open character inventory"),
             (b.CombinedLabel(BindAction.Journal), "Quest journal"),

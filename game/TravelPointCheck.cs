@@ -20,8 +20,13 @@ public partial class RouteCheck
         await StepUntil(()=>q.TravelPoints.Contains(263,merchant),"Walk onto the merchant travel point");
         await StepUntil(()=>g.Page!="","Walk directly into the merchant’s door");
         Check(g.Page=="store-closed","The original after-hours message opens without an interaction key");
+        int closedSlot=q.Party.TimeSlot;
         await Tap(Key.Enter);
-        Check(g.Page=="trader","Waiting until opening admits the party to the merchant");
+        Check(g.Page=="" && q.Party.TimeSlot==closedSlot,"Pressing Enter on a closed shop leaves without advancing time");
+        await Tap(Key.Space);
+        Check(g.Page=="store-closed","Interacting with the closed door reopens the after-hours notice");
+        PressPartyButton("Wait until opening"); await Frames(2);
+        Check(g.Page=="trader" && q.Party.TimeSlot!=closedSlot,"Clicking Wait until opening advances time and admits the party to the merchant");
         await Tap(Key.Escape);
         await Tap(Key.G);
         Check(g.Page=="travel-points","G opens local discovered destinations");

@@ -82,7 +82,7 @@ public partial class RouteCheck
         Step(Vector2I.Right);
         Check(Hp()==10 && Hp(9)==selenaHp,"Godmode suppresses swimming damage for the entire party");
         g.ExecuteCommand("godmode 0");
-        await Tap(Key.Key5);
+        await Tap(Key.T);
         Check(g.Page=="wait","The wait key opens the wait control while swimming");
         ((SpinBox)g.FindChild("WaitHours",true,false)).Value=1;
         ((BaseButton)g.FindChild("WaitConfirm",true,false)).EmitSignal(BaseButton.SignalName.Pressed);
@@ -103,15 +103,15 @@ public partial class RouteCheck
         Step(dir);
         Step(-dir);
         Check(Hp()==9 && q.Travel.Mode==TravelMode.Walk,"Stepping from the raft into water charges once; swimming back onto its deck is safe");
-        await Tap(Key.T);
+        await Tap(Key.F);
         Step(dir);
         g._Process(16);
-        await Tap(Key.T);
+        await Tap(Key.F);
         Check(Hp()==9 && q.Travel.Mode==TravelMode.Walk && q.Travel.At(map.Id,dock.X+dir.X,dock.Y+dir.Y)?.Type=="Raft",
             "Boating, waiting aboard and stepping onto the parked hull preserve HP");
         Check(q.Travel.Summon("MagicalDisc",map.Id),"Call a flying disc from the deck");
         Step(-dir);
-        await Tap(Key.T);
+        await Tap(Key.F);
         Check(Hp()==8 && q.Travel.Mode==TravelMode.Swim,"Leaving a magical disc over open water incurs the entry hit");
         var neighbor=WorldAtlas.Map(WorldAtlas.Adjacent(WorldAtlas.Find(map.Id)!,Vector2I.Right)!.Value);
         int y=Enumerable.Range(0,map.Height).First(y=>

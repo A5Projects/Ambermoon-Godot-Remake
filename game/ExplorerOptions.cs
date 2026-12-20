@@ -235,7 +235,9 @@ public partial class Expedition
                 if (quickLoadBtn != null && GodotObject.IsInstanceValid(quickLoadBtn))
                     quickLoadBtn.Text = QuickLoadText();
             },
-            onTabChanged: tab => currentTab = tab);
+            onTabChanged: tab => currentTab = tab,
+            getFreeMouse: () => _freeMouseToggled,
+            setFreeMouse: SetFreeMouseToggled);
 
         var status = StoneUi.Body(panel, "", 22, ph - 76, pw - 44, 22, 13, StoneUi.Amber, wrap: false, translate: false);
         status.Name = "LoadStatus";

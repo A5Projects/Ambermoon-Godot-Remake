@@ -272,7 +272,7 @@ internal readonly record struct InputBinding(InputBindingKind Kind, long Code)
 /// </summary>
 internal sealed class KeyBindings
 {
-    internal const int CurrentSchema = 3;
+    internal const int CurrentSchema = 4;
 
     internal static readonly BindActionMeta[] Catalog =
     [
@@ -298,8 +298,8 @@ internal sealed class KeyBindings
         new(BindAction.Journal,         "Exploration & Menus",    "Quest journal",           InputBinding.OfKey(Key.J),       null,         InputBinding.OfKey(Key.F7)),
         new(BindAction.Automap,         "Exploration & Menus",    "Local map",               InputBinding.OfKey(Key.M)),
         new(BindAction.Rest,            "Exploration & Menus",    "Rest / camp",             InputBinding.OfKey(Key.R)),
-        new(BindAction.Wait,            "Exploration & Menus",    "Wait (1 hour)",           InputBinding.OfKey(Key.Key5)),
-        new(BindAction.Transport,       "Exploration & Menus",    "Board / leave transport", InputBinding.OfKey(Key.T)),
+        new(BindAction.Wait,            "Exploration & Menus",    "Wait (1 hour)",           InputBinding.OfKey(Key.T)),
+        new(BindAction.Transport,       "Exploration & Menus",    "Board / leave transport", InputBinding.OfKey(Key.F)),
         new(BindAction.Party,           "Exploration & Menus",    "Party & formation",       InputBinding.OfKey(Key.F8)),
         new(BindAction.TravelPoints,    "Exploration & Menus",    "Fast travel points",      InputBinding.OfKey(Key.G)),
 
@@ -345,6 +345,17 @@ internal sealed class KeyBindings
         if (binding.IsEmpty) return false;
         foreach (var (_, (p, s)) in _map)
             if (p == binding || s == binding) return true;
+        return false;
+    }
+
+    private bool IsBoundOutside(InputBinding binding, params BindAction[] ignored)
+    {
+        if (binding.IsEmpty) return false;
+        foreach (var (act, (p, s)) in _map)
+        {
+            if (Array.IndexOf(ignored, act) >= 0) continue;
+            if (p == binding || s == binding) return true;
+        }
         return false;
     }
 
@@ -479,6 +490,28 @@ internal sealed class KeyBindings
                     s = InputBinding.None;
             }
             _map[meta.Action] = (p, s);
+        }
+        // Schema < 4: Wait moved from Key5 to T (freeing 1-6 for party portrait selection)
+        // and Transport moved from T to F. Migrate untouched defaults without clobbering custom binds.
+        if (schema < 4)
+        {
+            var (waitP, waitS) = Get(BindAction.Wait);
+            var (transP, transS) = Get(BindAction.Transport);
+            bool defaultWait = waitP == InputBinding.OfKey(Key.Key5);
+            bool defaultTrans = transP == InputBinding.OfKey(Key.T);
+            bool fUsedElsewhere = IsBoundOutside(InputBinding.OfKey(Key.F), BindAction.Transport);
+            bool tUsedElsewhere = IsBoundOutside(InputBinding.OfKey(Key.T), BindAction.Transport, BindAction.Wait);
+
+            if (defaultTrans && !fUsedElsewhere)
+            {
+                transP = InputBinding.OfKey(Key.F);
+                _map[BindAction.Transport] = (transP, transS);
+            }
+            if (defaultWait && !tUsedElsewhere && transP != InputBinding.OfKey(Key.T) && transS != InputBinding.OfKey(Key.T))
+            {
+                waitP = InputBinding.OfKey(Key.T);
+                _map[BindAction.Wait] = (waitP, waitS);
+            }
         }
         SyncInputMap();
     }

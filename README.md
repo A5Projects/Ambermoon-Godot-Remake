@@ -1,4 +1,4 @@
-# Ambermoon Godot Remake 0.3.0 (Beta)
+# Ambermoon Godot Remake 0.3.1 (Beta)
 
 A faithful **Godot 4.7.2 (C# / Forward+ Vulkan)** remake of Thalion Software’s 1993 Amiga RPG classic **Ambermoon** — running the complete **Ambermoon.net Advanced 1.33** campaign in English and German with real-time lighting, all-new, OPTIONAL HD artwork, instant Classic/HD art switching in multiple combinations, modern Dusk Stone UI, and bidirectional **Ambermoon.net** save compatibility.
 
@@ -38,6 +38,16 @@ Press **`B`** at any moment during exploration or combat to toggle between Redra
 
 ---
 
+## What’s New in 0.3.1 (Beta)
+
+Highlights across **`v0.3.0`** and **`v0.3.1`** since `v0.2.0` (see [`RELEASE-NOTES.md`](RELEASE-NOTES.md) for the complete list):
+
+- **Combat Overhaul & Original 1993 2D Effects**: Authentic 1993 Amiga 2D combat spell animations (43 sprite sheets mapped across all 95 battle spells) and 14-frame monster death flame (skipped in Auto-Battle), true multi-target Row & All-Enemy / All-Party casting with click-anywhere aiming, configurable **Combat speed** (`Slow / Normal / Fast / Very fast`), scrollable rolling **Combat Log**, mixed melee+ranged Auto-Battle advance, automatic ranged ammo refill, Combat Inventory drag-and-drop onto portraits, and **Story-difficulty** 100% spell-scroll learning.
+- **UI, HUD & Controls Polish**: Top-bar **Active Light** (with live duration bar) and **Monster Eye** (closed vs glowing alert) indicators flanking the compass; unoccluded **portrait status effect icons** across Camp (`RAST`), Inventory, and all Dusk Stone overlays; **`M` / Map** opening the painted 1993 **Lyramion World Map** (`3090×2368`, EN/DE labels, zoom & pan) on the overworld when carried; Inventory **`Sort`** stack combiner, double-click Use/Equip, and **`FULL` / `HEAVY`** portrait drag markers; Camp transfers, Inventory shortcut & upfront rest cooldown; **`1–6`** quick party-member selection (`Alt+1`–`Alt+6` direct inventory), **`T`** Wait (1 hour), **`F`** Transport, **`Settings → Controls → First-person mouse`** live toggle, closed shop dialogs defaulting to **`Leave`** on `Enter`, redesigned clickable **`F11`** Cheat Console, and removed accidental `F4`/`F6` teleport hotkeys.
+- **World, Quests & HD Visual Fixes**: Edition-exact **Advanced 1.33** & **Original 1.22** 4× Modern 2D interior tilesets with strict grid-parity guards (fixing scrambled tiles across 36 Advanced interiors including Burnville’s *Haus der Künste* and *Taverne zum Kaktus*) + consistent Modern HD 2D player sprites across all 2D interiors (including *Folterkeller*); universal outside-doorstep triggering for all hollow-shell 3D town trader doors; Burnville & open-gate town extended roads + seamless alpine horizons; Temple of Gala HD masonry, Orc/Old Cave HD props & cave bat lighting fix; authentic party-wide 1993 Thalion runes (`Rune-Table`), Spannenberg bandit cleanup, selected-member NPC exchanges, automap Exit icons for ladders/stairs, and seamless 2D overworld mouse-hold movement across map borders.
+
+---
+
 ## Key Features
 
 - **Full Ambermoon.net Advanced 1.33 Campaign**: All 479 maps across Lyramion, the Forest Moon, and Morag (107 first-person towns & dungeons, 64 overhead interiors, 308 world sections), 51 quest journal chapters (209 authored steps), 154 monster formations, 96 animated monsters, and all 35 original SonicArranger music tracks.
@@ -67,7 +77,7 @@ Press **`B`** at any moment during exploration or combat to toggle between Redra
   - Configurable **Settings → Gameplay → Autosave** (`Off` / `10 min` / `20 min` / `30 min`, default **`10 min`**) that saves only during safe exploration (deferring cleanly while in combat or menus).
   - Dedicated Dusk Stone **Game Over ("YOU HAVE DIED" / "IHR SEID GESTORBEN")** screen across combat defeat, drowning, and fatal traps, featuring the original Game Over music (`song_032`), **Quick Load (`F9`)**, **Load Game**, and **Main Menu**.
 - **Full English & German Localization**: Select **English** or **Deutsch** on launch with complete translated UI, tooltips, item names, quest journal, dialogue, intro video, and German-aware dictionary sorting.
-- **Remappable Controls & Power Shortcuts**: Full keybinding editor supporting keyboard keys, mouse thumb buttons (`M4`/`M5`/MMB), and gamepad slots, plus `Caps Lock` sprint toggle, `X`/`C` free-mouse cursor, and **`Alt+1`–`Alt+6`** direct character inventory switching.
+- **Remappable Controls & Power Shortcuts**: Full keybinding editor supporting keyboard keys, mouse thumb buttons (`M4`/`M5`/MMB), and gamepad slots, plus **`1–6`** instant party-member selection, **`Alt+1`–`Alt+6`** direct character inventory switching, **`T`** Wait (1 hour), **`F`** board/leave transport, `Caps Lock` sprint toggle, `X`/`C` free-mouse cursor (with an explicit **`Settings → Controls → First-person mouse`** toggle), and closed trader/service dialogs safely defaulting to **`Leave`** on `Enter`.
 - **Opt-In Developer Tools**: Disabled by default for a clean player experience; enable anytime in **Settings → Gameplay → Developer tools** (or launch with `-- --dev`) to unlock the Escape-menu Dev panel (Town & Landmark buttons), the structured two-column clickable **`F11` Cheat Console** (with live active toggle markers for `godmode`, `notired`, `noencounters`, `noclip`, `fly`, `light`, `clairvoyance`, `heal`, `cure`, `gold`, `food`, `explore`, `teleport`, `win`, and more), and **`Ctrl+M`** teleport atlas.
 - **Bidirectional Ambermoon.net Save Compatibility**: Native `Save.XX` slots compatible with **Ambermoon.net** (Advanced 1.33), stored portably beside `Ambermoon.exe` with automatic read-only fallback.
 
@@ -75,13 +85,13 @@ Press **`B`** at any moment during exploration or combat to toggle between Redra
 
 ## Download & Play (Windows x64)
 
-1. Download **`Ambermoon-Godot-Remake-v0.3.0-win64.zip`** from the [GitHub Releases](https://github.com/A5Projects/Ambermoon-Godot-Remake/releases) page.
-2. Extract the archive to any folder (e.g. `C:\Games\Ambermoon-Godot-Remake-v0.3.0\`).
+1. Download **`Ambermoon-Godot-Remake-v0.3.1-win64.zip`** from the [GitHub Releases](https://github.com/A5Projects/Ambermoon-Godot-Remake/releases) page.
+2. Extract the archive to any folder (e.g. `C:\Games\Ambermoon-Godot-Remake-v0.3.1\`).
 3. Run **`Ambermoon.exe`**. Keep the adjacent `data_Ambermoon_windows_x86_64` folder next to `Ambermoon.exe` (it contains the game assembly and self-contained .NET 8 runtime — no separate .NET or Godot installation is required).
 
 > **Tip**: Verify download integrity against `SHA256SUMS.txt` using PowerShell:
 > ```powershell
-> Get-FileHash .\Ambermoon-Godot-Remake-v0.3.0-win64.zip -Algorithm SHA256
+> Get-FileHash .\Ambermoon-Godot-Remake-v0.3.1-win64.zip -Algorithm SHA256
 > ```
 
 ---
@@ -95,20 +105,21 @@ All exploration & menu actions can be rebound in **Esc → Settings → Keybindi
 | Move / strafe | **`W A S D`** or **Arrow keys** (hold Left Mouse in 2D to steer seamlessly across overworld borders) |
 | Look / turn (first person) | **Mouse** or **`Q` / `E`** |
 | Sprint / toggle sprint | Hold **`Shift`** / **`Caps Lock`** |
-| Free mouse cursor (3D) | Hold **`X`** / toggle **`C`** |
-| Interact / confirm | **`Space`** or **`Enter`** · **Right Mouse** for nearby context menu |
+| Free mouse cursor (3D) | Hold **`X`** / toggle **`C`** · or toggle in **Settings → Controls → First-person mouse** |
+| Interact / confirm | **`Space`** or **`Enter`** (closed shops default to **Leave**) · **Right Mouse** for nearby context menu |
 | Action wheel / Quick HUD | **`Tab`** or **Middle Mouse** (wheel) · **`H`** toggle HUD · **`Num 1–9`** direct slots |
 | Party menu / back | **`Esc`** (cycle menu tabs with **`Q` / `E`** or **`LB` / `RB`**) |
+| Select party member | **`1`–`6`** (top number row) or click portrait on left rail |
 | Inventory & Character | **`I`** (selected member; **`Sort`** button & double-click Use/Equip) · **`Alt+1`–`Alt+6`** (members 1–6 directly) |
 | Quantity steppers (Trade / Chest / Drop) | Left-click **`-` / `+`** (`±1`) · **Right-click `-` / `+`** (jump to **Min `1`** / **Max**) |
 | Party & formation | **`F8`** |
 | Quest journal | **`J`** or **`F7`** |
 | Automap / World Map / Fast travel | **`M`** (3D local automap, or painted Lyramion World Map on overworld when carried) · **`G`** (fast-travel list) |
-| Camp / Wait / Transport | **`R`** (camp — magic, scrolls, status icons & item transfers) · **`5`** (wait hours) · **`T`** (board / dismount) |
+| Camp / Wait / Transport | **`R`** (camp — magic, scrolls, status icons & transfers) · **`T`** (wait 1 hour) · **`F`** (board / dismount) |
 | Quicksave / Quickload | **`F5`** or **`Ctrl+S`** (dedicated Quicksave slot) · **`F9`** (load in exploration, combat, or Game Over) |
 | Combat orders | **`A`** Attack · **`M`** Move · **`P`** Parry · **`S`** Spells/Items (click any cell in row/grid for area spells) · **`F`** Flee · **`U`** Auto-Battle · **`Tab`** Cycle · **`Backspace`** Clear |
 | Graphics switches | **`B`** Redrawn HD ↔ Classic · **`P`** Classic 2× ↔ Original · **`V`** New 2D ↔ Classic 2D scenery · **Esc** per-layer **2D / 3D / Scenery / Portraits** locks |
-| Settings & Screenshots | **`F10`** Settings (including **Combat speed** & **Difficulty**) · **`F12`** Save PNG screenshot to `screenshots/` |
+| Settings & Screenshots | **`F10`** Settings (including **First-person mouse**, **Combat speed** & **Difficulty**) · **`F12`** Save PNG screenshot to `screenshots/` |
 | Developer tools *(opt-in)* | Enable in **Settings → Gameplay → Developer tools** (`-- --dev`): **`F11`** Clickable Console · **`Ctrl+M`** Teleport Atlas · **Esc → Dev** Town / Landmark shortcuts |
 
 ---
