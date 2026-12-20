@@ -19,9 +19,14 @@ internal sealed class TownPeople
     readonly TownBillboards _billboards = new(2f / 512);
     double _elapsed;
     public int Count => _actors.Count;
-    public IReadOnlyList<(string Name, Vector2 Feet,int Slot)> Residents => _actors.Where(a => a.Resident)
+    public IReadOnlyList<(string Name, Vector2 Feet,int Slot)> Residents => _actors.Where(a => a.Resident && a.Root.Visible)
         .Select(a => (a.Name, new Vector2(a.Root.Position.X + .5f, a.Root.Position.Z + .5f),a.Slot)).ToArray();
-    public Vector2? VisibleResidentFeet => _actors.Any(a => a.Resident) ? Residents.First().Feet : null;
+    public Vector2? VisibleResidentFeet => Residents.Count > 0 ? Residents[0].Feet : null;
+    internal void RefreshVisibility(WorldMap map)
+    {
+        foreach (var actor in _actors)
+            actor.Root.Visible = !(map.Characters.FirstOrDefault(c => c.Slot == actor.Slot)?.Hidden ?? false);
+    }
     public double Elapsed
     {
         get => _elapsed;

@@ -12,9 +12,19 @@ public partial class RouteCheck
         window.GrabFocus();
         await Until(window.HasFocus, "Focus the game window");
         Check(Input.MouseMode == Input.MouseModeEnum.Visible, "The overhead house has a free pointer");
+        int startMap = _game.MapId;
         await Tap(Key.F6);
+        await Tap(Key.F4);
+        Check(!_game.InTown && _game.MapId == startMap && _game.Page == "",
+            "F6 and F4 no longer trigger direct town/landmark teleports");
+        _game.ToggleTown(); await Frames(2);
         var town = _game.Town!;
         Check(Captured(), "Entering Spannenberg captures the mouse");
+        var gateFeet = town.Feet;
+        await Tap(Key.F4);
+        await Tap(Key.F6);
+        Check(_game.InTown && town.Feet.DistanceTo(gateFeet) < 0.01f && _game.Page == "",
+            "F4 and F6 also do nothing while exploring town");
         void ButtonAt(Vector2 point,MouseButton button)
         {
             foreach(bool down in new[]{true,false})
@@ -45,7 +55,7 @@ public partial class RouteCheck
         Check(_game.Page == "" && Captured(), "Clicking Return recaptures the mouse");
         Motion(12,0);
         Check(town.Heading != heading, "The next mouse movement turns the camera");
-        await Tap(Key.F6);
+        _game.ToggleTown(); await Frames(2);
         Check(!Captured(), "Returning upstairs frees the pointer");
         House.RestorePose(new(2,3),3);
         await Tap(Key.A);
@@ -97,7 +107,7 @@ public partial class RouteCheck
             await Change("Display","FieldofviewNext","FieldofviewNext");
             Check(Mathf.IsEqualApprox(HalfFovTangent(cellarEye),cellarDefault*1.1f),
                 "Changing the field of view updates the cellar projection immediately");
-            await Tap(Key.F6);
+            _game.ToggleTown(); await Frames(2);
             Motion(0,2000);
             await Tap(Key.B);
             Check(Mathf.IsEqualApprox(townEye.Rotation.X,-limit) &&
@@ -162,7 +172,7 @@ public partial class RouteCheck
         try
         {
             await Compare("house");
-            await Tap(Key.F6);
+            _game.ToggleTown(); await Frames(2);
             await Compare("town");
             await Tap(Key.F7);
             Check(_game.Page == "journal", "Open the journal for a screenshot");

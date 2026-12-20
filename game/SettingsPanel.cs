@@ -107,27 +107,32 @@ internal static class SettingsPanel
             if (tab == 4)
             {
                 var levels = new[] { CombatDifficulty.Story, CombatDifficulty.Original, CombatDifficulty.Hard };
-                CycleAt(0, 28, "Combat difficulty", new[] { "Story", "Original", "Hard" }, Array.IndexOf(levels, preferences.Difficulty),
+                CycleAt(0, 26, "Combat difficulty", new[] { "Story", "Original", "Hard" }, Array.IndexOf(levels, preferences.Difficulty),
                     v => preferences.Difficulty = levels[v]);
-                StoneUi.Body(body, "Difficulty changes apply from the next round.", 0, 31, innerW, 15, 11, StoneUi.Muted, wrap: false);
+                StoneUi.Body(body, "Difficulty changes apply from the next round.", 0, 29, innerW, 14, 11, StoneUi.Muted, wrap: false);
 
-                CycleAt(48, 28, "Auto-battle rounds", new[] { "Off", "5 rounds", "10 rounds", "15 rounds", "Unlimited" }, preferences.AutoBattleRounds,
+                CycleAt(44, 26, "Combat speed", ExplorerPreferences.BattleSpeedLabels,
+                    Math.Clamp(preferences.BattleSpeed, 0, ExplorerPreferences.BattleSpeedLabels.Length - 1),
+                    v => preferences.BattleSpeed = v);
+                StoneUi.Body(body, "Adjusts combat playback and animation speed.", 0, 73, innerW, 14, 11, StoneUi.Muted, wrap: false);
+
+                CycleAt(88, 26, "Auto-battle rounds", new[] { "Off", "5 rounds", "10 rounds", "15 rounds", "Unlimited" }, preferences.AutoBattleRounds,
                     v => preferences.AutoBattleRounds = v);
-                StoneUi.Body(body, "Number of consecutive rounds Auto-Battle plays before pausing.", 0, 79, innerW, 15, 11, StoneUi.Muted, wrap: false);
+                StoneUi.Body(body, "Number of consecutive rounds Auto-Battle plays before pausing.", 0, 117, innerW, 14, 11, StoneUi.Muted, wrap: false);
 
-                CycleAt(96, 28, "Autosave", new[] { "Off", "10 min", "20 min", "30 min" }, preferences.AutosaveChoiceIndex,
+                CycleAt(132, 26, "Autosave", new[] { "Off", "10 min", "20 min", "30 min" }, preferences.AutosaveChoiceIndex,
                     v => preferences.AutosaveMinutes = ExplorerPreferences.AutosaveChoices[v]);
-                StoneUi.Body(body, "Automatically saves during safe exploration.", 0, 127, innerW, 15, 11, StoneUi.Muted, wrap: false);
+                StoneUi.Body(body, "Automatically saves during safe exploration.", 0, 161, innerW, 14, 11, StoneUi.Muted, wrap: false);
 
-                CycleAt(144, 28, "Shared gold & rations", new[] { "Off", "On" }, preferences.GlobalFunds ? 1 : 0, v =>
+                CycleAt(176, 26, "Shared gold & rations", new[] { "Off", "On" }, preferences.GlobalFunds ? 1 : 0, v =>
                 {
                     preferences.GlobalFunds = v == 1;
                     preferences.ApplyGameplay();
                 });
                 StoneUi.Body(body, "Traders split gold roughly equally across the party and camping shares all carried rations.",
-                    0, 175, innerW, 30, 11, StoneUi.Muted);
+                    0, 205, innerW, 28, 11, StoneUi.Muted);
 
-                CycleAt(208, 28, "Developer tools", new[] { "Off", "On" }, preferences.DevTools ? 1 : 0, v =>
+                CycleAt(236, 26, "Developer tools", new[] { "Off", "On" }, preferences.DevTools ? 1 : 0, v =>
                 {
                     preferences.DevTools = v == 1;
                     Callable.From(() => { if (active == 4 && GodotObject.IsInstanceValid(body)) Choose(4, force: true); }).CallDeferred();
@@ -135,10 +140,10 @@ internal static class SettingsPanel
 
                 if (openConsole != null && preferences.EffectiveDevTools)
                 {
-                    int consoleY = Math.Min(244, Math.Max(240, innerH - 34));
-                    StoneUi.Body(body, "Developer console", 0, consoleY, Math.Min(250, innerW / 2 - 20), 32, 14, StoneUi.Ivory,
+                    int consoleY = Math.Min(270, Math.Max(266, innerH - 32));
+                    StoneUi.Body(body, "Developer console", 0, consoleY, Math.Min(250, innerW / 2 - 20), 30, 14, StoneUi.Ivory,
                         wrap: false, valign: VerticalAlignment.Center);
-                    StoneUi.BarButton(body, "Console   F11", innerW - 196, consoleY, 196, 32, openConsole,
+                    StoneUi.BarButton(body, "Console   F11", innerW - 196, consoleY, 196, 30, openConsole,
                         name: "GameplayConsole", tip: "Open developer console (F11)");
                 }
             }

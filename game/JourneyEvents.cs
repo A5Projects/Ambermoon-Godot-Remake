@@ -42,6 +42,16 @@ internal sealed class JourneyEvents
         _views.Remove(1+encoded/32);
         NotifyChanged();
     }
+    internal void SyncSpannenbergBandits()
+    {
+        // Making peace with Nagier (or defeating him after declining) disables Map 276 Entry 28
+        // and Spannenberg's random shadow ambushes (Map 263 Entry 36), leaving hostile Nagier
+        // (Map 276 slot 5 / 0-based 4) hidden. Also clear Spannenberg's alley bandit ambush
+        // (Entry 35) and street bandit patrols (slots 3..7 / 0-based 2..6), leaving cemetery undead (slot 1) untouched.
+        if (!EventDisabled(276,28) || !EventDisabled(263,36) || !CharacterHidden(276,4,true)) return;
+        SetEventBit((263-1)*64+35-1,true);
+        for (int slot=2;slot<=6;slot++) SetCharacterBit((263-1)*32+slot,true);
+    }
     internal void SetFront(int map,Vector2I cell,int front)
     {
         var source=WorldAtlas.Map(map);
@@ -95,17 +105,21 @@ internal sealed class JourneyEvents
     }
     internal void Restore(JourneyEventSave? data)
     {
-        _events.Clear(); _characters.Clear(); _tiles.Clear(); _views.Clear();
-        if (data!=null)
+        using (Batch())
         {
-            foreach (var (k,v) in data.EventBits) _events[k]=v;
-            foreach (var (k,v) in data.CharacterBits) _characters[k]=v;
-            foreach (var t in data.Tiles)
+            _events.Clear(); _characters.Clear(); _tiles.Clear(); _views.Clear();
+            if (data!=null)
             {
-                var map=WorldAtlas.Map(t.Map);
-                _tiles[(t.Map,new(t.X,t.Y))]=map.Front.Length!=0 && !t.Back.HasValue ? WorldTileChanges.Overhead(map,t,null) : t;
+                foreach (var (k,v) in data.EventBits) _events[k]=v;
+                foreach (var (k,v) in data.CharacterBits) _characters[k]=v;
+                foreach (var t in data.Tiles)
+                {
+                    var map=WorldAtlas.Map(t.Map);
+                    _tiles[(t.Map,new(t.X,t.Y))]=map.Front.Length!=0 && !t.Back.HasValue ? WorldTileChanges.Overhead(map,t,null) : t;
+                }
             }
+            SyncSpannenbergBandits();
+            NotifyChanged();
         }
-        NotifyChanged();
     }
 }

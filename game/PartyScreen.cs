@@ -23,6 +23,9 @@ public partial class Expedition
     Action<int, string>? _railDropItem;
     Func<int, string?>? _railDimReason;
     int? _railActiveOverride;
+    bool _dragHooksBound;
+    string? _activeDragKey;
+    string _activeDragPage = "";
     internal int SelectedMemberId => Journal.Party.Contains(_selectedMember) ? _selectedMember : 1;
 
     private static readonly Dictionary<(uint Bg, uint Border, int Width), StyleBoxFlat> PortraitCardStyles = new();
@@ -90,9 +93,129 @@ public partial class Expedition
         return list;
     }
 
+    internal void BeginItemDrag(string key)
+    {
+        if (string.IsNullOrEmpty(key) || _partyRail == null) return;
+        if (_railDropItem == null && _lootSheet is not { IsChest: true }) return;
+        _activeDragKey = key;
+        _activeDragPage = Page;
+        ApplyDragPortraitMarkers(key);
+    }
+
+    internal void EndItemDrag()
+    {
+        _activeDragKey = null;
+        _activeDragPage = "";
+        if (_partyRail == null || !GodotObject.IsInstanceValid(_partyRail)) return;
+        foreach (var btn in _partyRail.GetChildren().OfType<PartyPortraitButton>())
+            btn.SetDragBlocked(DropRejectReason.None);
+    }
+
+    private bool ResolveDraggedSlot(string key, out InventorySlot slot, out int sourceMemberId, out bool cursedWorn)
+    {
+        slot = default;
+        sourceMemberId = -1;
+        cursedWorn = false;
+        if (Page is "inventory" or "character-sheet" && _railDropItem != null)
+        {
+            sourceMemberId = _railActiveOverride ?? _selectedMember;
+            var src = Journal.Vitals.InventoryFor(sourceMemberId);
+            if (key.StartsWith("Bag", StringComparison.Ordinal) && int.TryParse(key[3..], out int b) && (uint)b < (uint)src.Bag.Length)
+            {
+                slot = src.Bag[b];
+                return !slot.Empty;
+            }
+            if (key.StartsWith("Worn", StringComparison.Ordinal) && int.TryParse(key[4..], out int w) && (uint)w < (uint)src.Worn.Length)
+            {
+                slot = src.Worn[w];
+                cursedWorn = (slot.Flags & 4) != 0;
+                return !slot.Empty;
+            }
+            return false;
+        }
+        if (Page == "camp" && _railDropItem != null)
+        {
+            sourceMemberId = _campPackMember;
+            var src = Journal.Vitals.InventoryFor(sourceMemberId);
+            if (key.StartsWith("CampSlot", StringComparison.Ordinal) && int.TryParse(key[8..], out int c) && (uint)c < (uint)src.Bag.Length)
+            {
+                slot = src.Bag[c];
+                return !slot.Empty;
+            }
+            return false;
+        }
+        if (Page is "chest" or "battle-loot" && _lootSheet is { IsChest: true })
+        {
+            if (key.StartsWith("Stock", StringComparison.Ordinal) && int.TryParse(key[5..], out int s))
+            {
+                var slots = _activeLootSpoils?.Slots ?? (_activeLootChestId > 0 ? Journal.Inventory.Chest(_activeLootChestId).Slots : null);
+                if (slots != null && (uint)s < (uint)slots.Length)
+                {
+                    slot = slots[s];
+                    return !slot.Empty;
+                }
+            }
+            return false;
+        }
+        return false;
+    }
+
+    private void ApplyDragPortraitMarkers(string key)
+    {
+        if (_partyRail == null || !GodotObject.IsInstanceValid(_partyRail)) return;
+        if (!ResolveDraggedSlot(key, out var slot, out int sourceMemberId, out bool cursedWorn))
+        {
+            foreach (var btn in _partyRail.GetChildren().OfType<PartyPortraitButton>())
+                btn.SetDragBlocked(DropRejectReason.None);
+            return;
+        }
+        foreach (var btn in _partyRail.GetChildren().OfType<PartyPortraitButton>())
+        {
+            if (btn.MemberId == sourceMemberId)
+            {
+                btn.SetDragBlocked(DropRejectReason.None);
+                continue;
+            }
+            if (cursedWorn || slot.Immovable)
+            {
+                btn.SetDragBlocked(DropRejectReason.Unavailable);
+                continue;
+            }
+            if (CombatActive && Page is "inventory" or "character-sheet")
+            {
+                var u = ActiveBattle?.Units.FirstOrDefault(x => !x.Enemy && x.Id == btn.MemberId);
+                if (u is not { Alive: true, Fled: false })
+                {
+                    btn.SetDragBlocked(DropRejectReason.Unavailable);
+                    continue;
+                }
+            }
+            btn.SetDragBlocked(Journal.Vitals.InventoryFor(btn.MemberId).CanAcceptItem(slot));
+        }
+    }
+
     internal void RefreshParty()
     {
         if (_partyRail == null || _partyBackdrop == null || _partyStatuses == null) return;
+        if (!_dragHooksBound)
+        {
+            _dragHooksBound = true;
+            InventoryCell.DragStarted += BeginItemDrag;
+            InventoryCell.DragEnded += EndItemDrag;
+            _partyRail.TreeExited += () =>
+            {
+                InventoryCell.DragStarted -= BeginItemDrag;
+                InventoryCell.DragEnded -= EndItemDrag;
+                _dragHooksBound = false;
+                _activeDragKey = null;
+                _activeDragPage = "";
+            };
+        }
+        if (_activeDragKey != null && (Page != _activeDragPage || Page == "" || (_railDropItem == null && _lootSheet is not { IsChest: true })))
+        {
+            _activeDragKey = null;
+            _activeDragPage = "";
+        }
         if (!Journal.Party.Contains(_selectedMember)) _selectedMember = 1;
         foreach (Node child in _partyRail.GetChildren()) { _partyRail.RemoveChild(child); child.QueueFree(); }
         foreach (Node child in _partyStatuses.GetChildren()) { _partyStatuses.RemoveChild(child); child.QueueFree(); }
@@ -131,10 +254,12 @@ public partial class Expedition
         bool inCombatScreen = CombatActive && Page == "combat" && ActiveBattle != null;
         _partyRail.Position = new Vector2(0, PartyTopMargin);
         _partyRail.Size = new Vector2(PartyOverlayMargin, Math.Max(1, stackHeight));
-        _partyStatuses.Position = new Vector2(inCombatScreen ? PartyOverlayMargin + 1 : PartyBackdropWidth + 2, PartyTopMargin);
-        _partyStatuses.Size = new Vector2(40, Math.Max(1, stackHeight));
-        _partyStatuses.Visible = !_stoneFullScreen || inCombatScreen;
-        if (inCombatScreen && _partyStatuses.GetParent() == this)
+        // Keep status badges visible alongside portraits in both exploration and all full-screen Dusk Stone overlays
+        // (Camp, Inventory, Trade, Field Magic, Combat, Menu, etc.), docked cleanly in the 16px rail-to-panel channel (69..83).
+        _partyStatuses.Position = new Vector2(_stoneFullScreen ? PartyCardWidth + 3 : PartyBackdropWidth + 2, PartyTopMargin);
+        _partyStatuses.Size = new Vector2(36, Math.Max(1, stackHeight));
+        _partyStatuses.Visible = count > 0 && Page is not ("game-over" or "campaign-ending" or "drowned" or "campaign-complete");
+        if (_stoneFullScreen && _partyStatuses.GetParent() == this)
             MoveChild(_partyStatuses, GetChildCount() - 1);
         int row = 0;
         foreach (int id in Journal.Party.Members)
@@ -164,21 +289,25 @@ public partial class Expedition
                 _blinkSource == -1 && ActiveBattle!.CanBlinkMember(combatUnit.Cell) ||
                 _picking == CombatOrderKind.Cast && _fighter != null && ActiveBattle!.CanOrder(_fighter, CombatOrderKind.Cast, combatUnit.Cell, _spell));
 
+            bool combatCanDropTarget = !CombatActive || combatUnit is { Alive: true, Fled: false };
             var button = Put(_partyRail, new PartyPortraitButton
             {
                 Name = inCombatScreen ? "Fighter" + id : "PartyPortrait" + id,
+                MemberId = id,
                 FocusMode = FocusModeEnum.None,
                 MouseDefaultCursorShape = dimmed && !combatCanTarget ? CursorShape.Arrow : CursorShape.PointingHand,
                 Disabled = inCombatScreen && (!CanCommand || combatUnit == null || !combatUnit.Alive),
                 CanDropStock = () => _lootSheet is { IsChest: true },
                 DropStock = index =>
                 {
+                    EndItemDrag();
                     if (_lootSheet is not { IsChest: true } sheet) return;
                     SelectMember(id);
                     sheet.LootSlotTo(index, Journal.Vitals.InventoryFor(id));
                 },
-                CanDropItem = () => _railDropItem != null && id != activeId,
-                DropItem = key => _railDropItem?.Invoke(id, key)
+                CanDropItem = () => _railDropItem != null && id != activeId && combatCanDropTarget,
+                DropItem = key => { EndItemDrag(); _railDropItem?.Invoke(id, key); },
+                OnDragEnded = EndItemDrag
             }, 2, cardY, PartyCardWidth, PartyCardHeight);
 
             bool pickingItemTarget = _inventorySheet is { IsChoosingTarget: true };
@@ -198,12 +327,13 @@ public partial class Expedition
             else
             {
                 bool canDropToPortrait = (_railDropItem != null && !selected) || _lootSheet is { IsChest: true };
+                string campInvTip = Page == "camp" ? "\n" + GameText.T("Right-click for inventory") : "";
                 button.TooltipText = (_pickingTalkTarget && id != 1
                     ? member.Title + GameText.T(" · Click to talk")
                     : pickingItemTarget ? member.Title + GameText.T(" · Click to use item")
                     : _stoneFullScreen && canDropToPortrait ? member.Title + GameText.T(" · Select or drop items here")
                     : _stoneFullScreen ? member.Title
-                    : member.Title + GameText.T(" · Select\nRight-click while exploring to open pack")) + extraTip;
+                    : member.Title + GameText.T(" · Select\nRight-click while exploring to open pack")) + campInvTip + extraTip;
             }
 
             bool talkGlow = (_pickingTalkTarget && id != 1) || pickingItemTarget || combatCanTarget;
@@ -253,6 +383,11 @@ public partial class Expedition
                     {
                         button.AcceptEvent();
                         OpenMemberInventory(id);
+                    }
+                    else if (Page == "camp")
+                    {
+                        button.AcceptEvent();
+                        OpenCampInventory(id);
                     }
                     else if (inCombatScreen && CanCommand && !_spellList && combatUnit is { Alive: true })
                     {
@@ -320,7 +455,10 @@ public partial class Expedition
                 }
             }
 
-            if (selected && _stoneFullScreen)
+            button.AttachDragBlockOverlay();
+
+            var statuses = CollectMemberStatuses(dispCond, overloaded);
+            if (selected && _stoneFullScreen && statuses.Count < 2)
             {
                 Put(_partyRail, new ActiveRailPointer { MouseFilter = MouseFilterEnum.Ignore }, PartyCardWidth + 1, cardY + 34, 7, 18);
             }
@@ -335,20 +473,22 @@ public partial class Expedition
                 MouseFilter = MouseFilterEnum.Ignore
             }, 3, 78, PartyCardWidth - 6, 9);
 
-            // Free-floating status effect icons stacked vertically along the right edge (OUTSIDE dark backdrop!)
-            var statuses = CollectMemberStatuses(dispCond, overloaded);
+            // Free-floating status effect icons stacked vertically along the right edge of each portrait
+            int perCol = _stoneFullScreen ? 5 : 4;
+            int baseY = _stoneFullScreen && statuses.Count >= 5 ? 5 : 14;
             for (int s = 0; s < statuses.Count; s++)
             {
-                int col = s / 4;
-                int srow = s % 4;
+                int col = s / perCol;
+                int srow = s % perCol;
                 var badge = Put(_partyStatuses, new StatusBadge(statuses[s].Kind) {
                     Name = $"Status_{id}_{statuses[s].Kind}",
                     TooltipText = statuses[s].Tip,
                     MouseFilter = MouseFilterEnum.Stop
-                }, col * 16, cardY + 14 + srow * 16, 14, 14);
+                }, col * 16, cardY + baseY + srow * 16, 14, 14);
                 _ = badge;
             }
         }
+        if (_activeDragKey != null) ApplyDragPortraitMarkers(_activeDragKey);
     }
 
     private static StyleBoxFlat MakePortraitCardStyle(Color bg, Color border, int borderW)
@@ -445,6 +585,7 @@ public partial class Expedition
 
             var center = Size * 0.5f;
             float r = MathF.Min(Size.X, Size.Y) * 0.5f - 0.5f;
+            DrawCircle(center, r + 0.8f, new Color(0.05f, 0.06f, 0.05f, 0.94f));
             DrawCircle(center, r, bg);
             DrawArc(center, r, 0, Mathf.Tau, 24, fg, 1.1f, true);
 
@@ -629,10 +770,76 @@ public partial class Expedition
 
 internal partial class PartyPortraitButton : Button
 {
+    internal int MemberId;
     internal Func<bool>? CanDropStock;
     internal Action<int>? DropStock;
     internal Func<bool>? CanDropItem;
     internal Action<string>? DropItem;
+    internal Action? OnDragEnded;
+    Control? _dragBlockOverlay;
+    Label? _dragBlockLabel;
+    internal DropRejectReason DragBlockReason { get; private set; }
+
+    internal void AttachDragBlockOverlay()
+    {
+        var overlay = Put(this, new Control
+        {
+            Name = "DragBlockOverlay" + MemberId,
+            Visible = false,
+            MouseFilter = MouseFilterEnum.Ignore
+        }, 7, 14, 52, 53);
+        Put(overlay, new ColorRect
+        {
+            Color = new Color(0.28f, 0.05f, 0.05f, 0.64f),
+            MouseFilter = MouseFilterEnum.Ignore
+        }, 0, 0, 52, 53);
+        var pill = Put(overlay, new Panel { MouseFilter = MouseFilterEnum.Ignore }, 2, 18, 48, 17);
+        var style = new StyleBoxFlat
+        {
+            BgColor = new Color(0.11f, 0.07f, 0.07f, 0.94f),
+            BorderColor = new Color("#e06c60"),
+            CornerRadiusTopLeft = 2,
+            CornerRadiusTopRight = 2,
+            CornerRadiusBottomLeft = 2,
+            CornerRadiusBottomRight = 2
+        };
+        style.SetBorderWidthAll(1);
+        pill.AddThemeStyleboxOverride("panel", style);
+        var lbl = Put(pill, new Label
+        {
+            Name = "DragBlockLabel" + MemberId,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            ClipText = true,
+            MouseFilter = MouseFilterEnum.Ignore
+        }, 1, 0, 46, 17);
+        lbl.AddThemeFontSizeOverride("font_size", 9);
+        lbl.AddThemeColorOverride("font_color", new Color("#ffd6cf"));
+        _dragBlockOverlay = overlay;
+        _dragBlockLabel = lbl;
+    }
+
+    internal void SetDragBlocked(DropRejectReason reason)
+    {
+        DragBlockReason = reason;
+        if (_dragBlockOverlay == null || !GodotObject.IsInstanceValid(_dragBlockOverlay)) return;
+        _dragBlockOverlay.Visible = reason != DropRejectReason.None;
+        if (_dragBlockLabel != null && GodotObject.IsInstanceValid(_dragBlockLabel) && reason != DropRejectReason.None)
+        {
+            _dragBlockLabel.Text = reason switch
+            {
+                DropRejectReason.Full => GameText.T("FULL"),
+                DropRejectReason.TooHeavy => GameText.T("HEAVY"),
+                _ => "×"
+            };
+        }
+    }
+
+    public override void _Notification(int what)
+    {
+        if (what == NotificationDragEnd)
+            OnDragEnded?.Invoke();
+    }
 
     private static bool TryParseStockSlot(Variant data, out int index)
     {
@@ -655,7 +862,9 @@ internal partial class PartyPortraitButton : Button
         key = "";
         if (data.VariantType != Variant.Type.String) return false;
         string s = data.AsString();
-        if (s.StartsWith("Bag", StringComparison.Ordinal) || s.StartsWith("Worn", StringComparison.Ordinal))
+        if (s.StartsWith("Bag", StringComparison.Ordinal) ||
+            s.StartsWith("Worn", StringComparison.Ordinal) ||
+            s.StartsWith("CampSlot", StringComparison.Ordinal))
         {
             key = s;
             return true;

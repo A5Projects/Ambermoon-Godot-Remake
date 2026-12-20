@@ -101,8 +101,9 @@ internal sealed class SceneLighting
     }
 
     // Universal fixture light table covering all 29 Ambermoon labdata banks (torches,
-    // campfires, braziers, standing candles, chandeliers, cave candle niches, teleporters,
-    // and glowing crystals). Only placed map fixtures emit light; monsters never glow.
+    // campfires, braziers, standing candles, chandeliers, teleporters, lava pools,
+    // and glowing crystals). Only placed emissive fixtures emit light; monsters and
+    // cave ceiling bats (object092..095, object151) never glow.
     internal static FlameSpec? GetFlameSpec(string path) => Path.GetFileName(path) switch {
         "object016.png" => new(new("#ff9642"),1.65f,2.85f,true,true),
         "object144.png" => new(new("#ff923c"),1.90f,3.20f,true,true),
@@ -110,7 +111,6 @@ internal sealed class SceneLighting
         "object141.png" => new(new("#ff9038"),2.10f,3.45f,true,true),
         "object142.png" => new(new("#ffb060"),1.45f,2.75f,false,true),
         "object149.png" => new(new("#ffba6a"),1.55f,3.45f,false,true),
-        "object151.png" => new(new("#ffa650"),1.55f,2.70f,true,true),
         "object031.png" => new(new("#b48cff"),1.75f,2.40f,false,true),
         "object202.png" => new(new("#ffaa48"),1.80f,2.95f,true,true),
         "object203.png" or "object204.png" => new(new("#ffb45a"),1.40f,2.50f,false,true),

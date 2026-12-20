@@ -17,7 +17,7 @@ public partial class RouteCheck
             "Choosing Hello highlights Wine in this conversation");
         await Tap(Key.Enter); await Tap(Key.Enter);
         Check(g.Page=="" && g.Journal.KnowsWine && g.Journal.Introduced,"Acknowledging the story commits its reward");
-        await Tap(Key.F6);
+        g.ToggleTown(); await Frames(2);
         var town=g.Town!;
         Check(town.GetViewport().GetVisibleRect().Size.Y==GetWindow().Size.Y,"Town uses full window height");
         await Capture("spannenberg-sidebar");

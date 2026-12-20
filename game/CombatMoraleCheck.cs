@@ -104,8 +104,9 @@ internal static class CombatMoraleCheck
         spiders[0].Cell=8; spiders[1].Cell=14;
         spiders[0].Conditions=spiders[1].Conditions=CombatCondition.Panic;
         collision.ResolveRound();
+        string blockedLine=GameText.F($"{spiders[1].Name}'s escape route is blocked.");
         Check(spiders[0].Cell==2 && spiders[1].Cell==14 &&
-            collision.LastBeats.Any(b=>b.Actor==spiders[1] && b.Text.Contains("blocked")),
+            collision.LastBeats.Any(b=>b.Actor==spiders[1] && b.Text==blockedLine),
             "Two spiders pick the same straight retreat square; the second reports a blocked route and stays put");
 
         int twoRolls=Enumerable.Range(0,2000).First(s=>{var r=BanditRolls(s);return r.Next(100)<50 && r.Next(100)<50;});

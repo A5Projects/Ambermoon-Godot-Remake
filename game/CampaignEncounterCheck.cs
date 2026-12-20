@@ -37,9 +37,13 @@ public partial class RouteCheck
         }
 
         Check(g.GoTo(road,new(33,41),0),"Camp on original traversable wilderness");
-        await Tap(Key.R); await Tap(Key.Enter);
-        Check(g.Page=="camp" && q.Party.LastSleep==0,"A fresh party cannot immediately sleep again");
+        await Tap(Key.R);
+        await Frames(2);
+        var freshSleepTile=g.FindChildren("CampSleep","",true,false).OfType<Button>().Single(b=>b.IsVisibleInTree());
+        Check(g.Page=="camp" && q.Party.LastSleep==0 && freshSleepTile.Disabled,
+            "A fresh party sees Sleep disabled immediately on opening camp");
         await Tap(Key.Enter);
+        Check(g.Page=="","Pressing Enter on cooldown-blocked camp closes cleanly");
         q.Party.Elapsed+=8*96;
         q.Vitals.Reward(1,"HitPoints","Decrease",0,8,false);
         pack.TryGiveFood(1);

@@ -20,6 +20,7 @@ public partial class Expedition
         Journal.Inventory.CoinsExchanged += PlayCoinSound;
         Journal.Inventory.EquipmentMoved += PlayEquipSound;
         _preferences=SessionPreferences ?? ExplorerPreferences.ForSession();
+        Journal.Vitals.DifficultyProvider = () => _preferences.Difficulty;
         var window = GetWindow();
         _preferences.ApplyDisplay(window, menuContext: Page != "" && Page != "combat", unfocused: !window.HasFocus());
         _preferences.ApplyVolume();

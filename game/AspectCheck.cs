@@ -39,12 +39,12 @@ public partial class RouteCheck
                 Check(Math.Abs((float)planks.Y/planks.X - sourceAspect) < .035f,
                     $"{layout} door leaf on screen {planks.X} × {planks.Y} px, faithful to its painted panel");
 
-                await Tap(Key.F6);
+                _game.ToggleTown(); await Frames(2);
                 var town = _game.Town!;
                 Check(town.RestorePose(new(15.5f,26.9f),0,0),"Face the tavern exterior");
                 await MeasureCamera(town.GetViewport(), "Spannenberg", layout);
                 if (layout == "default") await CaptureArtwork("tavern-door");
-                await Tap(Key.F6);
+                _game.ToggleTown(); await Frames(2);
                 Check(_game.Below && !_game.InTown,"Return to the same cellar door");
             }
         }

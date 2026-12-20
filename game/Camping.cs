@@ -16,6 +16,7 @@ public partial class Expedition
     int _campPackRow;
     int _campPackSelected = -1;
     string _campStatus = "";
+    bool _campStatusWarn;
     string _campHoverDetail = "";
 
     private string CampPicturePath()
@@ -26,6 +27,14 @@ public partial class Expedition
     }
 
     internal void OpenCamp(bool inn = false, int healing = 50) => OpenCampInternal(inn, healing, keepState: false);
+
+    private int CampCooldownHoursRemaining()
+    {
+        if (_campInn) return 0;
+        const int secondsPerHour = 8 * 12;
+        double remaining = 8 * secondsPerHour - (Journal.Party.Elapsed - Journal.Party.LastSleep + EncounterRecords.Data.Awake * secondsPerHour);
+        return remaining > 0 ? Math.Max(1, (int)Math.Ceiling(remaining / secondsPerHour)) : 0;
+    }
 
     private string? CampRestBlockReason()
     {
@@ -38,6 +47,8 @@ public partial class Expedition
                 : "You cannot rest while mounted.";
         if (!EncounterRecords.Data.Camp.ContainsKey(MapId))
             return "Resting is not possible here.";
+        if (CampCooldownHoursRemaining() > 0)
+            return "Resting now would have no effect.";
         return null;
     }
 
@@ -54,10 +65,51 @@ public partial class Expedition
             _campPackRow = 0;
             _campPackSelected = -1;
             _campStatus = "";
+            _campStatusWarn = false;
             _campHoverDetail = "";
         }
         if (!Journal.Party.Contains(_campPackMember)) _campPackMember = SelectedMemberId;
         if (!Journal.Party.Contains(_campScrollReader)) _campScrollReader = DefaultScrollReader(_campPackMember);
+        DrawCamp();
+    }
+
+    internal void OpenCampInventory(int id) =>
+        OpenMemberInventory(id, () =>
+        {
+            _campPackMember = SelectedMemberId;
+            _campPackSelected = -1;
+            _campHoverDetail = "";
+            OpenCampInternal(_campInn, _campHealing, keepState: true);
+        });
+
+    private void TransferCampItemTo(int targetMemberId, string key)
+    {
+        if (targetMemberId == _campPackMember || !Journal.Party.Contains(targetMemberId)) return;
+        if (!key.StartsWith("CampSlot", StringComparison.Ordinal) || !int.TryParse(key[8..], out int slot)) return;
+        var fromInv = Journal.Vitals.InventoryFor(_campPackMember);
+        var toInv = Journal.Vitals.InventoryFor(targetMemberId);
+        var before = (uint)slot < fromInv.Bag.Length ? fromInv.Bag[slot] : default;
+        string result = fromInv.GiveTo(toInv, fromGear: false, slot);
+        bool moved = !before.Empty && ((uint)slot >= fromInv.Bag.Length || fromInv.Bag[slot].Empty);
+        _campStatus = GameText.T(result);
+        _campStatusWarn = !moved;
+        _campPackSelected = -1;
+        _campHoverDetail = "";
+        RefreshParty();
+        DrawCamp();
+    }
+
+    private void DropCampItem(string from, int to)
+    {
+        if (!from.StartsWith("CampSlot", StringComparison.Ordinal) || !int.TryParse(from[8..], out int fromIdx)) return;
+        if (fromIdx == to) return;
+        var inv = Journal.Vitals.InventoryFor(_campPackMember);
+        string msg = inv.Move(fromIdx, to);
+        _campPackSelected = to;
+        _campStatus = msg.Length > 0 ? GameText.T(msg) : "";
+        _campStatusWarn = false;
+        _campHoverDetail = "";
+        RefreshParty();
         DrawCamp();
     }
 
@@ -76,21 +128,14 @@ public partial class Expedition
         if (CampRestBlockReason() is { } blockedReason)
         {
             _campStatus = GameText.T(blockedReason);
+            _campStatusWarn = true;
+            _campTooEarly = blockedReason == "Resting now would have no effect.";
             _campReadingScroll = false;
             DrawCamp();
             return;
         }
         var data = EncounterRecords.Data;
         var party = Journal.Party;
-        const int secondsPerHour = 8 * 12;
-        if (!_campInn && party.Elapsed - party.LastSleep + data.Awake * secondsPerHour < 8 * secondsPerHour)
-        {
-            _campStatus = GameText.T("Resting now would have no effect.");
-            _campTooEarly = true;
-            _campReadingScroll = false;
-            DrawCamp();
-            return;
-        }
 
         int now = party.TimeSlot;
         bool dawn = !_campInn && data.Camp[MapId] && (now >= 20 * 12 || now < 4 * 12);
@@ -144,6 +189,7 @@ public partial class Expedition
                 SelectMember(id);
                 DrawCamp();
             },
+            onRailDropItem: TransferCampItemTo,
             activeRailId: _campPackMember,
             showFundsInTopBar: true,
             onResize: DrawCamp);
@@ -180,7 +226,7 @@ public partial class Expedition
         if (_campStatus.Length > 0)
         {
             mainText = _campStatus;
-            mainColor = _campTooEarly || restBlocked != null ? StoneUi.Warn : StoneUi.Amber;
+            mainColor = _campStatusWarn ? StoneUi.Warn : StoneUi.Amber;
         }
         else if (_campReadingScroll)
         {
@@ -213,8 +259,12 @@ public partial class Expedition
         }
         else if (restBlocked != null)
         {
+            int cooldownHours = restBlocked == "Resting now would have no effect." ? CampCooldownHoursRemaining() : 0;
+            string blockedMeta = cooldownHours > 0
+                ? GameText.F($"Too soon to rest ({cooldownHours} h)   ·   Magic & scrolls available")
+                : GameText.T("Resting unavailable here   ·   Magic & scrolls available");
             StoneUi.CounterChip(infoPanel, "rations", partyFood, 18, metaY + 8, 104, 30, StoneUi.Sage, "Party rations");
-            StoneUi.Body(infoPanel, GameText.T("Resting unavailable here   ·   Magic & scrolls available"),
+            StoneUi.Body(infoPanel, blockedMeta,
                 132, metaY + 14, infoW - 150, 28, 13, StoneUi.Warn, wrap: true, translate: false);
         }
         else
@@ -285,7 +335,7 @@ public partial class Expedition
         string DescribePackSlot(int index)
         {
             if (index < 0 || index >= ownerInv.Bag.Length || ownerInv.Bag[index].Empty)
-                return _campReadingScroll ? GameText.T("Click a spell scroll to learn it.") : GameText.T("Click any portrait on the left to switch backpacks.");
+                return _campReadingScroll ? GameText.T("Click a spell scroll to learn it.") : GameText.T("Drag items onto a portrait to give · Right-click portrait for inventory");
             var slot = ownerInv.Bag[index];
             var def = Items.Get(slot.Id);
             if (def.Type == "SpellScroll")
@@ -328,6 +378,7 @@ public partial class Expedition
                     if (_campReadingScroll && !slot.Empty && Items.Get(slot.Id).Type == "SpellScroll")
                     {
                         _campStatus = GameText.T(Journal.Vitals.LearnScroll(_campScrollReader, captured, ownerInv));
+                        _campStatusWarn = false;
                         RefreshParty();
                         DrawCamp();
                     }
@@ -345,13 +396,17 @@ public partial class Expedition
                 onDoubleClick: !slot.Empty && isScroll ? () =>
                 {
                     _campStatus = GameText.T(Journal.Vitals.LearnScroll(_campScrollReader, captured, ownerInv));
+                    _campStatusWarn = false;
                     RefreshParty();
                     DrawCamp();
                 } : null,
+                onDrop: from => DropCampItem(from, captured),
+                draggable: true,
                 eligible: _campReadingScroll && isScroll && canLearn,
                 dimmed: _campReadingScroll && (!isScroll || !canLearn),
                 onHoverEnter: () => footerLbl.Text = DescribePackSlot(captured),
-                onHoverExit: () => footerLbl.Text = DescribePackSlot(_campPackSelected));
+                onHoverExit: () => footerLbl.Text = DescribePackSlot(_campPackSelected),
+                canDrop: key => key.StartsWith("CampSlot", StringComparison.Ordinal));
         }
 
         StoneUi.ScrollBar(packPanel, packW - 14 - scrollW, gridY, cellH * 2 + cellGap, _campPackRow, 2,
@@ -371,6 +426,11 @@ public partial class Expedition
         tiles[0] = new StoneTileSpec(StoneUi.QuickIcon("magic"), "Use magic",
             () => OpenFieldMagic(() => OpenCampInternal(_campInn, _campHealing, keepState: true)),
             Name: "CampMagic");
+        // (0,1) Open full party Inventory (returns cleanly to Camp on Esc / Leave)
+        tiles[1] = new StoneTileSpec(StoneUi.UiIcon("give"), "Inventory",
+            () => OpenCampInventory(_campPackMember),
+            Name: "CampInventory",
+            DisplayHoverOverride: GameText.T("Open inventory (or right-click portrait)"));
         // (0,2) Exit
         tiles[2] = new StoneTileSpec(StoneUi.UiIcon("exit"), "Leave", ClosePage, Name: "Leave", Shortcut: "Esc");
         // (1,0) Read Spell Scroll

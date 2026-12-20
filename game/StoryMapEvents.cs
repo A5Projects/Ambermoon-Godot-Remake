@@ -282,6 +282,8 @@ public partial class Expedition
         void Continue(WorldEvent? e,bool result,Gesture gesture=Gesture.Always)
         {
             using var batch=Journal.Events.Batch();
+            try
+            {
             var visited=new HashSet<WorldEvent>();
             while (e!=null && visited.Add(e))
             {
@@ -464,6 +466,8 @@ public partial class Expedition
                 }
                 e=next;
             }
+            }
+            finally { Journal.Events.SyncSpannenbergBandits(); }
         }
         WorldEvent? Link(int? i) => StoryLink(map,i);
         Continue(source.Event,false,source.Gesture);
@@ -477,7 +481,7 @@ public partial class Expedition
             case "AddKeyword": Journal.Learn(id); break;
             case "AddItem":
                 if (e.Value==0) Journal.RemovePartyItems(id,Math.Max(1,e.Count));
-                else Journal.Inventory.TryGiveItem(id,Math.Max(1,e.Count),out _);
+                else GivePartyItem(id,Math.Max(1,e.Count));
                 break;
             case "LockDoor": Journal.Locks.SetDoorOpen(id,Bit(e.Value,Journal.Locks.DoorOpen(id))); break;
             case "SetGlobalVariable": Journal.SetVariable(id,Bit(e.Value,Journal.Variable(id))); break;
@@ -491,6 +495,18 @@ public partial class Expedition
                 bool hidden=WorldAtlas.Map(target).Characters.FirstOrDefault(c=>c.Slot==slot+1)?.Hidden??false;
                 Journal.Events.SetCharacterBit(id,Bit(e.Value,Journal.Events.CharacterHidden(target,slot,hidden)));
                 break;
+        }
+    }
+    void GivePartyItem(int itemId,int count)
+    {
+        int primary=Journal.Party.Contains(SelectedMemberId) ? SelectedMemberId : 1;
+        foreach (int memberId in Journal.Party.Members.Prepend(primary).Distinct())
+        {
+            var pack=Journal.Vitals.InventoryFor(memberId);
+            if (!pack.TryGiveItem(itemId,count,out _)) continue;
+            pack.SaveMemberItems();
+            Journal.Campaign.Refresh();
+            return;
         }
     }
     internal void FinishStoryWindow()

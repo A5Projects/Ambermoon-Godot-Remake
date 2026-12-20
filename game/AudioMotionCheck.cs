@@ -15,7 +15,7 @@ public partial class RouteCheck
             var song = GD.Load<AudioStreamOggVorbis>($"res://audio/song_{id:000}.ogg");
             Check(song != null && song.GetLength() > 1,$"Soundtrack {id} decodes");
         }
-        await Tap(Key.F6);
+        _game.ToggleTown(); await Frames(2);
         Check(sound.Song == 5,"Spannenberg uses its recorded song 5");
         var town = _game.Town!;
         var start = new Vector2(9.32f,18.75f);
@@ -122,7 +122,7 @@ public partial class RouteCheck
         Check(sound.StepsPlayed > stepCount,"Accepted WASD movement sounds footsteps");
         var sorted = intervals.Skip(1).OrderBy(d=>d).ToArray();
         GD.Print($"West street presented {sorted.Length} moving frames; median {sorted[sorted.Length/2]:0.00} ms; p95 {sorted[(int)((sorted.Length-1)*.95)]:0.00} ms.");
-        await Tap(Key.F6);
+        _game.ToggleTown(); await Frames(2);
         House.RestorePose(new(2,3),3);
         await Tap(Key.A);
         Check(_game.Below && sound.Song == 18,"Descending the stairs selects the cellar's song 18");

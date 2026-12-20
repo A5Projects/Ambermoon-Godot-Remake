@@ -288,7 +288,7 @@ public partial class RouteCheck
             Check(g.Journal.Travel.IsActive(id) && compass.IsVisibleInTree() && clock.Visible==(id==137),
                 "Using "+Items.Get(id).Title+" activates its own instrument.");
         }
-        await Tap(Key.F6);
+        g.ToggleTown(); await Frames(2);
         var town=g.Town!;
         foreach(float angle in new[]{0f,2.1f,45,91,359,1})
         {

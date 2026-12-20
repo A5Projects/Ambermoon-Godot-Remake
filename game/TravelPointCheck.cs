@@ -9,7 +9,8 @@ public partial class RouteCheck
     {
         var g=_game;
         var q=g.Journal;
-        await Tap(Key.F6);
+        g.ToggleTown();
+        await Frames(2);
         var town=g.Town!;
         var city=WorldAtlas.Map(263);
         var gate=city.GotoPoints.Single(p=>p.Name=="CITY GATES");

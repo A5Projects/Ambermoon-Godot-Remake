@@ -33,6 +33,8 @@ public partial class Expedition
         };
         _world.TravelRequested += (id,cell,facing) => {
             bool crossing = WorldAtlas.Find(MapId)?.Surface == true && WorldAtlas.Find(id)?.Surface == true;
+            bool keepPointer = crossing && _followingPointer;
+            Vector2 pointer = _walkPointer;
             if (!GoTo(id,cell,facing,walked:crossing))
             {
                 Notify("The landing is blocked.");
@@ -42,6 +44,11 @@ public partial class Expedition
             if (crossing)
             {
                 _awaitNeutral=false;
+                if (keepPointer)
+                {
+                    _followingPointer=true;
+                    _walkPointer=pointer;
+                }
                 TryStoryStep(id,cell);
             }
             else TryStoryStep(id,(Vector2I)CurrentFeet.Floor());
@@ -175,12 +182,12 @@ public partial class Expedition
 
     private void OpenInventory()=>OpenMemberInventory(SelectedMemberId);
 
-    internal void OpenMemberInventory(int id)=>OpenMemberPage(id,false);
+    internal void OpenMemberInventory(int id, Action? returnTo = null)=>OpenMemberPage(id,false,returnTo);
     internal void OpenMemberSheet(int id)=>OpenMemberPage(id,true);
 
     InventoryScreen? _inventorySheet;
 
-    void OpenMemberPage(int id, bool sheet)
+    void OpenMemberPage(int id, bool sheet, Action? returnTo = null)
     {
         if (!Journal.Party.Contains(id)) return;
         bool inCombat = CombatActive;
@@ -202,15 +209,38 @@ public partial class Expedition
                 }
                 if (inCombat && ActiveBattle?.Units.FirstOrDefault(u => !u.Enemy && u.Id == memberId) is not { Alive: true })
                     return;
-                OpenMemberPage(memberId, sheet);
+                OpenMemberPage(memberId, sheet, returnTo);
             },
-            onRailDropItem: inCombat ? null : (targetId, key) => opened?.TransferItemTo(targetId, key),
+            onRailDropItem: (targetId, key) =>
+            {
+                if (inCombat && ActiveBattle?.Units.FirstOrDefault(u => !u.Enemy && u.Id == targetId) is not { Alive: true, Fled: false })
+                    return;
+                opened?.TransferItemTo(targetId, key);
+                if (inCombat) SyncCombatMemberInventory(targetId);
+            },
             activeRailId: id,
             showFundsInTopBar: false,
             onResize: () => _inventorySheet?.Refit());
+        Action closeAction = returnTo ?? ClosePage;
+        Func<bool>? innerEscape = null;
+        void SetInventorySubEscape(Func<bool>? fn)
+        {
+            innerEscape = fn;
+            if (returnTo != null)
+            {
+                _subEscape = () =>
+                {
+                    if (innerEscape?.Invoke() == true) return true;
+                    returnTo();
+                    return true;
+                };
+            }
+            else _subEscape = fn;
+        }
+        SetInventorySubEscape(null);
         var veil = _veil;
-        opened = InventoryScreen.Open(stage, Journal.Vitals.InventoryFor(id), PortraitsRedrawn, ClosePage,
-            Journal, MapId, OpenMemberPage, sheet, fn => _subEscape = fn, hoverHost: hover,
+        opened = InventoryScreen.Open(stage, Journal.Vitals.InventoryFor(id), PortraitsRedrawn, closeAction,
+            Journal, MapId, (mid, sh) => OpenMemberPage(mid, sh, returnTo), sheet, SetInventorySubEscape, hoverHost: hover,
             onChanged: () => { if (inCombat) SyncCombatMemberInventory(id); RefreshParty(); },
             inCombat: inCombat,
             onCombatUseItem: inCombat ? UseInventoryItemInCombat : null);
@@ -252,8 +282,12 @@ public partial class Expedition
     }
 
     TradeScreen? _lootSheet;
+    int _activeLootChestId;
+    InventoryChestStock? _activeLootSpoils;
     void ShowLoot(int chestId, bool removable, InventoryChestStock? stock = null, Action<InventoryChestStock>? update = null)
     {
+        _activeLootChestId = stock == null ? chestId : 0;
+        _activeLootSpoils = stock;
         string page = stock != null ? "battle-loot" : "chest";
         string title = stock != null ? "Battle spoils" : "Treasure chest";
         var (stage, _, _, hover) = BeginStoneOverlay(
@@ -271,8 +305,9 @@ public partial class Expedition
             showFundsInTopBar: false,
             onResize: () => _lootSheet?.Refit());
         var veil = _veil;
+        Action<InventoryChestStock>? trackedUpdate = update == null ? null : next => { _activeLootSpoils = next; update(next); };
         var opened = TradeScreen.OpenChest(stage, Journal.Inventory, chestId, ClosePage, removable,
-            Journal.Vitals.InventoryFor(SelectedMemberId), stock, update,
+            Journal.Vitals.InventoryFor(SelectedMemberId), stock, trackedUpdate,
             hoverHost: hover,
             onFundsChanged: RefreshParty,
             setSubEscape: fn => _subEscape = fn);

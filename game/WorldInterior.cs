@@ -56,6 +56,8 @@ internal partial class WorldInterior : Node2D
     readonly Vector2 _worldOrigin;
     readonly int _worldKind;
     internal float Zoom => _zoom;
+    internal string WalkerResourcePath => _walker?.ResourcePath ?? "";
+    internal int AtlasTilePixels => _atlas == null ? 0 : _atlas.GetWidth() / _tiles.Columns;
     internal void SetLeftGutter(float pixels)
     {
         float clamped = Math.Max(0f, pixels);
@@ -154,9 +156,23 @@ internal partial class WorldInterior : Node2D
         _atlas = hdAtlas ?? Get(_tiles.Atlas);
 
         bool smallPlayer = SmallPlayer;
-        Texture2D? hdWalker = mode == Artwork.Redrawn && smallPlayer
-            ? LoadOverworldHd($"travel_walk_p{_map.Palette:00}_hd.png") : null;
-        _hdWalker = hdWalker != null;
+        Texture2D? hdWalker = null;
+        if (mode == Artwork.Redrawn)
+        {
+            if (smallPlayer)
+            {
+                hdWalker = LoadOverworldHd($"travel_walk_p{_map.Palette:00}_hd.png")
+                    ?? LoadOverworldHd("travel_walk_p01_hd.png");
+            }
+            else if (ResourceLoader.Exists("res://art/house/redrawn_walker.png"))
+            {
+                // Use the consistent hand-painted Modern 2D player sprite across ALL 2D interiors
+                // (Burnville houses, Luminor's Torture Chamber, Gemstone, Morag, etc.) so the player
+                // never reverts to the classic pixel-art walker on palettes without a custom sheet.
+                hdWalker = GD.Load<Texture2D>("res://art/house/redrawn_walker.png");
+            }
+        }
+        _hdWalker = hdWalker != null && smallPlayer;
         _walker = hdWalker ?? Get($"textures/sprites2d/{(smallPlayer ? "travel_walk":"player2d")}_p{_map.Palette:00}.png");
 
         if (CampaignTransport.Uses(_map.Id))

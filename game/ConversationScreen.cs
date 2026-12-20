@@ -16,7 +16,7 @@ public partial class Expedition
     private Dialogue.Reply ResolveReply(string verb,int word=0,int bagIndex=-1,int owner=1)=>
         _dialogue.Resolve(Journal,_speaker,verb,word,bagIndex,owner,SelectedMemberId);
 
-    private void TalkTo(int speaker)
+    internal void TalkTo(int speaker)
     {
         if (!_dialogue.SharesLanguage(Journal,speaker))
         {
@@ -40,8 +40,15 @@ public partial class Expedition
         _mentioned.UnionWith(reply.Keywords);
         if(reply.TakeItems)
         {
+            int replyMember=SelectedMemberId;
             action="Take items";
             next=()=> {
+                if (SelectedMemberId!=replyMember)
+                {
+                    var fresh=ResolveReply("Talk");
+                    if (!fresh.TakeItems) { PresentReply(page,fresh,"Farewell",Farewell); return; }
+                    _pendingReply=fresh;
+                }
                 AcknowledgeReply(takeItems:true);
                 ShowPage(page,_dialogue.Name(_speaker),reply.Text,_dialogue.Portrait(_speaker,PortraitsRedrawn),"Farewell",Farewell);
             };
@@ -313,8 +320,11 @@ public partial class Expedition
             {
                 AcknowledgeReply();
                 if (verb is not ("TransferGold" or "TransferFood"))
+                {
                     _offerMember=Journal.Vitals.ReadSlots(SelectedMemberId).Any(s=>!s.Empty && !s.Immovable) ? SelectedMemberId :
                         Journal.Party.Members.FirstOrDefault(id=>Journal.Vitals.ReadSlots(id).Any(s=>!s.Empty && !s.Immovable),1);
+                    if (_offerMember!=SelectedMemberId) SelectMember(_offerMember,refresh:false);
+                }
             }
             _itemVerb=verb;
             _itemRow=row;
@@ -349,6 +359,7 @@ public partial class Expedition
                 if (choosing)
                 {
                     // Switch companion backpack live WITHOUT canceling Give/Show!
+                    SelectMember(id,refresh:false);
                     _offerMember=id;
                     _itemRow=0;
                     Redraw(_itemVerb,0);

@@ -15,6 +15,9 @@ internal sealed record CombatBeat(string Text,Combatant? Actor,Combatant? Target
     internal int TargetHp { get; }=Target?.Hp??0;
     internal bool Hit { get; init; }
     internal int BlinkFrom { get; init; }=-1;
+    internal int SpellId { get; init; }
+    internal bool SpellFailed { get; init; }
+    internal bool IsDeath { get; init; }
 }
 internal sealed record CombatSpell(int Id,string Name,int Cost,string Target,bool Battle,int Type,int Learn,int ItemSpell=0,int Areas=0,int Worlds=7);
 internal sealed record CombatWeapon(int Id,int Uses,int Provides);
@@ -63,13 +66,22 @@ internal sealed partial class Combatant
     internal IReadOnlyList<CombatSpell> Spells=>Enemy ? _learned : _learned.Concat(SpellItems()).ToArray();
     internal List<InventorySlot> Stock { get; }
     int _rangedWeaponBonus;
+    int _equippedAmmoBonus;
+    readonly string _vocation;
+    readonly string _gender;
+
+    static int SignedItemDamage(InventorySlot slot) =>
+        slot.Empty ? 0 : Items.Get(slot.Id).Damage * ((slot.Flags & 4) != 0 ? -1 : 1);
 
     internal Combatant(CombatProfile source,int cell,bool enemy,Quest quest)
     {
         _baseProfile=source;
         if (!enemy) source=quest.Vitals.BattleProfile(source);
         Source=source; Enemy=enemy; Cell=cell; Morale=source.Morale;
-        Name=enemy?Items.Title(source.Name):quest.Party.Describe(Id).Title;
+        var desc=enemy ? null : quest.Party.Describe(Id);
+        Name=enemy ? Items.Title(source.Name) : desc!.Title;
+        _vocation=desc?.Vocation ?? "";
+        _gender=desc?.Gender ?? "Male";
         var vitals=enemy ? null : quest.Vitals.Current(Id);
         var pack=enemy ? null : quest.Vitals.InventoryFor(Id);
         MaxHp=source.MaxHp;
@@ -88,6 +100,8 @@ internal sealed partial class Combatant
         if (AmmoType!=0)
         {
             _rangedWeaponBonus=Items.Get(Weapon).Damage*(!enemy && (Worn[3].Flags&4)!=0 ? -1 : 1);
+            _equippedAmmoBonus=!enemy && Worn.Length>5 && CombatBattle.IsAmmo(Worn[5].Id,AmmoType) ? SignedItemDamage(Worn[5]) : 0;
+            if (!enemy && Worn.Length>5 && Worn[5].Empty && Ammo>0) TryAutoRefillAmmo();
             if (Ammo==0) SwitchToMelee();
         }
     }
@@ -106,11 +120,48 @@ internal sealed partial class Combatant
         AmmoType=CombatBattle.WeaponTypes.GetValueOrDefault(Weapon)?.Uses??0;
         Ammo=AmmoType!=0 ? Bag.Append(Worn[5]).Where(s=>CombatBattle.IsAmmo(s.Id,AmmoType)).Sum(s=>s.Amount) : 0;
         _rangedWeaponBonus=0;
+        _equippedAmmoBonus=0;
         if (AmmoType!=0)
         {
             _rangedWeaponBonus=Items.Get(Weapon).Damage*((Worn[3].Flags&4)!=0 ? -1 : 1);
+            _equippedAmmoBonus=Worn.Length>5 && CombatBattle.IsAmmo(Worn[5].Id,AmmoType) ? SignedItemDamage(Worn[5]) : 0;
+            if (Worn.Length>5 && Worn[5].Empty && Ammo>0) TryAutoRefillAmmo();
             if (Ammo==0) SwitchToMelee();
         }
+    }
+
+    internal bool TryAutoRefillAmmo(int preferredAmmoId=0)
+    {
+        if (Enemy || AmmoType==0 || Worn.Length<=5 || !Worn[5].Empty) return false;
+        if (Weapon==0 || Items.Get(Weapon).Hands>=2) return false;
+        int vocMask=Enum.TryParse<CombatItemClass>(_vocation,out var voc) ? 1<<(int)voc : -1;
+        int genderMask=_gender=="Female" ? 2 : 1;
+        bool CanEquipAmmo(InventorySlot s)
+        {
+            if (s.Empty || (s.Flags&10)!=0 || !CombatBattle.IsAmmo(s.Id,AmmoType)) return false;
+            var it=Items.Get(s.Id);
+            return (vocMask<0 || (it.Classes&vocMask)!=0) && (it.Genders&genderMask)!=0;
+        }
+        int slot=preferredAmmoId!=0
+            ? Array.FindIndex(Bag,s=>s.Id==preferredAmmoId && CanEquipAmmo(s))
+            : -1;
+        if (slot<0) slot=Array.FindIndex(Bag,CanEquipAmmo);
+        if (slot<0) return false;
+        var chosen=Bag[slot];
+        var item=Items.Get(chosen.Id);
+        Worn[5]=chosen with { Flags=chosen.Flags | ((item.Flags&1)==0 ? 0 : 4) };
+        Bag[slot]=default;
+        int nextBonus=SignedItemDamage(Worn[5]);
+        Attack+=nextBonus-_equippedAmmoBonus;
+        _equippedAmmoBonus=nextBonus;
+        return true;
+    }
+
+    internal void ClearEquippedAmmoBonus()
+    {
+        if (_equippedAmmoBonus==0) return;
+        Attack-=_equippedAmmoBonus;
+        _equippedAmmoBonus=0;
     }
 
     internal int CombatSpellKeyForSlot(bool worn, int index)
@@ -126,7 +177,8 @@ internal sealed partial class Combatant
     internal void SwitchToMelee()
     {
         int melee=(Enemy ? (IEnumerable<InventorySlot>)Stock : Bag).FirstOrDefault(s=>!s.Empty && Items.Get(s.Id).Type=="CloseRangeWeapon").Id;
-        Attack-=_rangedWeaponBonus;
+        Attack-=_rangedWeaponBonus+_equippedAmmoBonus;
+        _equippedAmmoBonus=0;
         Weapon=melee;
         if (melee!=0) Attack+=Items.Get(melee).Damage;
         else if (Enemy && Attack==0) Morale/=2;
@@ -196,6 +248,8 @@ internal sealed partial class CombatBattle
     readonly Random _random;
     readonly List<Combatant> _units=[];
     readonly List<CombatBeat> _beats=[];
+    int _activeCastSpellId;
+    string _activeCastSpellName="";
     internal IReadOnlyList<Combatant> Units=>_units;
     internal IReadOnlyList<CombatBeat> LastBeats=>_beats;
     internal int GroupId { get; }
@@ -274,6 +328,9 @@ internal sealed partial class CombatBattle
             InvalidateOrders(foe);
             foe.Cell+=6;
         }
+        foreach (var hero in _units.Where(u=>!u.Enemy && u.Order is {Kind:CombatOrderKind.Cast} o &&
+            u.Spells.FirstOrDefault(s=>s.Id==o.SpellId)?.Target=="EnemyRow"))
+            ClearOrder(hero);
         return true;
     }
     static int Distance(int a,int b)=>Math.Max(Math.Abs(a%6-b%6),Math.Abs(a/6-b/6));
@@ -314,8 +371,19 @@ internal sealed partial class CombatBattle
                 if (spell.Target=="None") return cell==actor.Cell;
                 if (spell.Target=="BattleField") return CanBlinkMember(blinkSourceCell) && cell>=18 && cell<30 &&
                     target==null && !ReservedByAlly(actor,cell);
+                if (spell.Target=="EnemyRow")
+                {
+                    if (cell<0 || cell>=30) return false;
+                    int row=cell/6;
+                    bool targetEnemy=!actor.Enemy;
+                    return _units.Any(u=>u.Alive && u.Enemy==targetEnemy && u.Cell/6==row);
+                }
+                if (spell.Target=="AllEnemies")
+                    return cell>=0 && cell<30 && _units.Any(u=>u.Alive && u.Enemy!=actor.Enemy);
+                if (spell.Target=="AllFriends")
+                    return cell>=0 && cell<30 && _units.Any(u=>u.Alive && u.Enemy==actor.Enemy);
                 if (target==null) return false;
-                bool friendly=spell.Target is "SingleFriend" or "AllFriends";
+                bool friendly=spell.Target=="SingleFriend";
                 return (target.Enemy==actor.Enemy)==friendly;
             default: return false;
         }
@@ -325,7 +393,10 @@ internal sealed partial class CombatBattle
         if (blinkSourceCell!=-1 && (kind!=CombatOrderKind.Cast || actor.Spells.FirstOrDefault(s=>s.Id==spellId)?.Target!="BattleField")) return false;
         if (!CanOrder(actor,kind,targetCell,spellId,blinkSourceCell)) return false;
         actor.Order=new(kind,targetCell,spellId,blinkSourceCell);
-        actor.OrderedTarget=kind is CombatOrderKind.Attack or CombatOrderKind.Cast ? At(blinkSourceCell>=0?blinkSourceCell:targetCell) : null;
+        var castTarget=kind==CombatOrderKind.Cast ? actor.Spells.FirstOrDefault(s=>s.Id==spellId)?.Target : null;
+        bool areaCast=castTarget is "EnemyRow" or "AllEnemies" or "AllFriends" or "None";
+        actor.OrderedTarget=kind is CombatOrderKind.Attack or CombatOrderKind.Cast && !areaCast
+            ? At(blinkSourceCell>=0?blinkSourceCell:targetCell) : null;
         return true;
     }
     internal void ClearOrder(Combatant actor) { actor.Order=null; actor.OrderedTarget=null; }
@@ -337,8 +408,11 @@ internal sealed partial class CombatBattle
         var enemies=_units.Where(u=>u.Enemy && u.Alive).ToArray();
         if (party.Length==0 || enemies.Length==0) return;
 
-        // Advance the enemy formation when no party member has a ranged/melee attack or standing cast ready.
-        while (CanAdvance && !party.Any(p=>p.Order is {Kind:CombatOrderKind.Cast} || enemies.Any(e=>CanOrder(p,CombatOrderKind.Attack,e.Cell))))
+        // Advance the enemy formation when no party member can act OR any melee fighter cannot reach an enemy.
+        bool NeedsAdvance() =>
+            !party.Any(p=>p.Order is {Kind:CombatOrderKind.Cast} || enemies.Any(e=>CanOrder(p,CombatOrderKind.Attack,e.Cell))) ||
+            party.Any(p=>!p.Ranged && p.Order is not {Kind:CombatOrderKind.Cast} && !p.Has(CombatCondition.Lamed) && !enemies.Any(e=>CanOrder(p,CombatOrderKind.Attack,e.Cell)));
+        while (CanAdvance && NeedsAdvance())
             Advance();
 
         var reservedMoves=new HashSet<int>();
@@ -389,8 +463,20 @@ internal sealed partial class CombatBattle
     {
         foreach(var other in _units.Where(u=>(u==unit || u.OrderedTarget==unit) && u.Order?.BlinkSourceCell is not >=0)) ClearOrder(other);
     }
-    void Log(string text,Combatant? actor=null,Combatant? target=null,CombatOrderKind? kind=null,bool hit=false,int blinkFrom=-1)=>
-        _beats.Add(new(GameText.T(text),actor,target,kind){Hit=hit,BlinkFrom=blinkFrom});
+    void Log(string text,Combatant? actor=null,Combatant? target=null,CombatOrderKind? kind=null,bool hit=false,int blinkFrom=-1,bool isDeath=false)
+    {
+        string localized=GameText.T(text);
+        int spellId=kind==CombatOrderKind.Cast ? _activeCastSpellId : 0;
+        bool spellFailed=false;
+        if (spellId!=0 && actor!=null)
+        {
+            if (localized==GameText.F($"{actor.Name} fails to cast {_activeCastSpellName}.") ||
+                spellId==39 && target==null ||
+                target!=null && localized==GameText.F($"{target.Name} resists {_activeCastSpellName}."))
+                spellFailed=true;
+        }
+        _beats.Add(new(localized,actor,target,kind){Hit=hit,BlinkFrom=blinkFrom,SpellId=spellId,SpellFailed=spellFailed,IsDeath=isDeath});
+    }
     internal IReadOnlyList<string> ResolveRound()
     {
         if (Outcome!=CombatOutcome.Ongoing) return [];
@@ -441,7 +527,17 @@ internal sealed partial class CombatBattle
                     Log(retreating.Contains(actor) ? GameText.F($"{actor.Name} retreats.") : GameText.F($"{actor.Name} moves."),actor,kind:order.Kind);
                     break;
                 case CombatOrderKind.Parry: Log(GameText.F($"{actor.Name} parries."),actor,kind:order.Kind); break;
-                case CombatOrderKind.Cast: CastSpell(actor,order); break;
+                case CombatOrderKind.Cast:
+                {
+                    int castId=order.SpellId<0
+                        ? actor.Spells.FirstOrDefault(s=>s.Id==order.SpellId)?.ItemSpell ?? 0
+                        : order.SpellId;
+                    _activeCastSpellId=castId;
+                    _activeCastSpellName=Spellbook.TryGetValue(castId,out var castSpell) ? castSpell.Name : "";
+                    try { CastSpell(actor,order); }
+                    finally { _activeCastSpellId=0; _activeCastSpellName=""; }
+                    break;
+                }
                 case CombatOrderKind.Flee:
                     actor.Fled=true; InvalidateOrders(actor); Log(GameText.F($"{actor.Name} escapes."),actor,kind:order.Kind); break;
             }
@@ -502,14 +598,22 @@ internal sealed partial class CombatBattle
     {
         if (!actor.Enemy)
         {
-            if (IsAmmo(actor.Worn[5].Id,actor.AmmoType)) actor.Worn[5]=actor.Worn[5].Less(1);
+            if (actor.Worn.Length>5 && actor.Worn[5].Empty)
+                actor.TryAutoRefillAmmo();
+            if (actor.Worn.Length>5 && IsAmmo(actor.Worn[5].Id,actor.AmmoType))
+            {
+                int spentId=actor.Worn[5].Id;
+                actor.Worn[5]=actor.Worn[5].Less(1);
+                if (actor.Worn[5].Empty && !actor.TryAutoRefillAmmo(spentId))
+                    actor.ClearEquippedAmmoBonus();
+            }
             else
             {
                 int slot=Array.FindIndex(actor.Bag,s=>IsAmmo(s.Id,actor.AmmoType));
                 if (slot>=0) actor.Bag[slot]=actor.Bag[slot].Less(1);
             }
         }
-        else if (actor.Enemy)
+        else
         {
             int slot=actor.Stock.FindIndex(s=>IsAmmo(s.Id,actor.AmmoType));
             if (slot>=0) actor.Stock[slot]=actor.Stock[slot].Less(1);

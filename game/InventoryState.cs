@@ -593,4 +593,91 @@ internal sealed partial class InventoryState
         SaveMemberItems();
         return "Pack rearranged.";
     }
+
+    private static int SortCategoryRank(ItemDefinition def) => def.Type switch
+    {
+        "CloseRangeWeapon" or "LongRangeWeapon" => 0,
+        "Ammunition" => 1,
+        "Armor" or "Shield" or "Headgear" or "Footgear" or "Ring" or "Amulet" or "Brooch" => 2,
+        "Potion" or "Condition" => 3,
+        "SpellScroll" => 4,
+        "MagicalItem" => 5,
+        "SpecialItem" or "Transportation" or "Tool" => 6,
+        "Key" or "TextScroll" => 7,
+        _ => 8,
+    };
+
+    internal string SortAndStack()
+    {
+        var next = new InventorySlot[Bag.Length];
+        var fixedSlots = new bool[Bag.Length];
+        var movable = new List<InventorySlot>(Bag.Length);
+        for (int i = 0; i < Bag.Length; i++)
+        {
+            var slot = Bag[i];
+            if (slot.Empty) continue;
+            if (slot.Immovable)
+            {
+                next[i] = slot;
+                fixedSlots[i] = true;
+            }
+            else movable.Add(slot);
+        }
+
+        // 1. Merge partial stacks of identical stackable items (same Id, Flags, Charges, Recharges) up to 99.
+        var merged = new List<InventorySlot>(movable.Count);
+        var stackBuckets = new Dictionary<(int Id, int Flags, int Charges, int Recharges), (InventorySlot Template, int Total)>();
+        var bucketOrder = new List<(int Id, int Flags, int Charges, int Recharges)>();
+        foreach (var slot in movable)
+        {
+            if (Items.Get(slot.Id).Stackable)
+            {
+                var key = (slot.Id, slot.Flags, slot.Charges, slot.Recharges);
+                if (stackBuckets.TryGetValue(key, out var existing))
+                    stackBuckets[key] = (existing.Template, existing.Total + slot.Amount);
+                else
+                {
+                    stackBuckets[key] = (slot, slot.Amount);
+                    bucketOrder.Add(key);
+                }
+            }
+            else merged.Add(slot);
+        }
+        foreach (var key in bucketOrder)
+        {
+            var (template, total) = stackBuckets[key];
+            while (total > 0)
+            {
+                int take = Math.Min(99, total);
+                merged.Add(template with { Amount = take });
+                total -= take;
+            }
+        }
+
+        // 2. Sort deterministically by category -> type -> localized title -> Id -> largest stack -> flags -> charges.
+        var ordered = merged
+            .OrderBy(s => SortCategoryRank(Items.Get(s.Id)))
+            .ThenBy(s => Items.Get(s.Id).Type, StringComparer.Ordinal)
+            .ThenBy(s => Items.Get(s.Id).Title, StringComparer.CurrentCultureIgnoreCase)
+            .ThenBy(s => s.Id)
+            .ThenByDescending(s => s.Amount)
+            .ThenBy(s => s.Flags)
+            .ThenByDescending(s => s.Charges)
+            .ToArray();
+
+        // 3. Compact into Bag without disturbing immovable slots or losing any item.
+        int write = 0;
+        foreach (var slot in ordered)
+        {
+            while (write < next.Length && fixedSlots[write]) write++;
+            if (write >= next.Length) break;
+            next[write++] = slot;
+        }
+
+        if (next.SequenceEqual(Bag)) return "Pack already sorted.";
+        Bag = next;
+        SaveMemberItems();
+        EquipmentMoved?.Invoke();
+        return "Pack sorted.";
+    }
 }

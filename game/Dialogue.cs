@@ -251,9 +251,10 @@ internal sealed class Dialogue
         if (gifts.Count>0) Exchange();
         if (exchange != null)
         {
+            int recipient=state.Party.Contains(activeMember) ? activeMember : 1;
             foreach (var gift in gifts)
             {
-                var pack=exchange.Pack(1);
+                var pack=exchange.Pack(recipient);
                 bool ok = gift.Type switch { "Item"=>pack.TryGiveItem(gift.Id,gift.Amount,out _),
                     "Gold"=>pack.TryGiveGold(gift.Amount), "Food"=>pack.TryGiveFood(gift.Amount), _=>false };
                 if (!ok) return Message("There is no room for the exchange. Make space in your pack first.");
@@ -273,6 +274,7 @@ internal sealed class Dialogue
             if (matched) state.ObserveConversation(partner,Math.Abs(speaker),interaction,word);
             using var batch=state.Events.Batch();
             foreach (var reward in rewards) reward();
+            if (exchange != null) state.Campaign.Refresh();
         },ended,passage,takeItems);
     }
     static bool? EvaluatePartyMemberCondition(Quest state,JsonElement e,int activeMember)

@@ -228,7 +228,11 @@ public partial class Expedition
                 if(result!=CombatOutcome.Victory) {resume?.Invoke(false);return;}
                 var position=(Vector2I)CurrentFeet.Floor();
                 var pile=Journal.Spoils.Drop(map,source,position,battle.Loot,battle.Gold,battle.Food,Journal.Party.Elapsed);
-                if(actor!=null) Journal.Events.SetCharacterBit((map-1)*32+actor.Slot-1,true);
+                if(actor!=null)
+                {
+                    Journal.Events.SetCharacterBit((map-1)*32+actor.Slot-1,true);
+                    if(map==276 && actor.Slot==5) Journal.Events.SyncSpannenbergBandits();
+                }
                 RefreshEncounterLoot();
                 _leaveLoot=resume==null ? null:()=>resume(true);
                 OpenBattleLoot(pile);

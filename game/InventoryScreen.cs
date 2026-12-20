@@ -243,6 +243,42 @@ internal sealed partial class InventoryScreen
         Render();
     }
 
+    private bool IsPackSlotUsable(InventorySlot s, ItemDefinition def)
+    {
+        if (s.Empty) return false;
+        if (_inCombat)
+            return IsCombatUsable(def, s) || def.ReadText != null;
+        bool canUseOnMap = (s.Flags & 2) == 0 && FindHost()?.CanUseItemOnMap(def.Id) == true;
+        bool isLantern = s.Id == 243 && _journey != null;
+        bool isScroll = _journey != null && def.Type == "SpellScroll";
+        bool isSpecial = _journey != null && CampaignTransport.Item(def.Id) != null;
+        bool isFieldUsable = _journey != null && PartyVitals.IsUsableInInventory(def, s, false);
+        bool isReadable = def.ReadText != null;
+        return canUseOnMap || isLantern || isScroll || isSpecial || isFieldUsable || isReadable;
+    }
+
+    private Action? PackDoubleClickAction(int index, InventorySlot s)
+    {
+        if (s.Empty) return null;
+        var def = Items.Get(s.Id);
+        // Outside combat, double-clicking a carried torch lights it (or uses it on map, e.g. cobwebs)
+        // rather than replacing the character's main-hand weapon.
+        if (!_inCombat && s.Id == 130 && _journey != null)
+        {
+            return () =>
+            {
+                if ((s.Flags & 2) == 0 && FindHost() is { } host && host.TryUseItemOnMap(s.Id)) return;
+                _selected = index;
+                _worn = false;
+                TriggerItemMagicOrConsumable(false, index);
+            };
+        }
+        // Equippable gear (including weapons/armor/rings with charges) equips on double-click without wasting charges.
+        if (def.EquipmentSlot != "None") return () => EquipFromPack(index);
+        if (IsPackSlotUsable(s, def)) return () => Use(false, index);
+        return null;
+    }
+
     private void EquipFromPack(int index)
     {
         _message = _state.Equip(index, out int gear);
@@ -415,7 +451,20 @@ internal sealed partial class InventoryScreen
 
         // CENTER PANEL: Scrollable 24-Slot Backpack (3x4 visible = 12 slots, _row in 0..4)
         var packPanel = StoneUi.Panel(_sheet, centerX, bodyY, centerW, bodyH, inset: false, brass: true);
-        StoneUi.Heading(packPanel, GameText.F($"{member.Title} · Backpack"), 14, 12, centerW - 28, 22, 14, StoneUi.Amber, translate: false);
+        StoneUi.Heading(packPanel, "Backpack", 14, 12, centerW - 114, 22, 14, StoneUi.Amber);
+        StoneUi.BarButton(packPanel, "Sort", centerW - 98, 7, 84, 26, () =>
+        {
+            _message = _state.SortAndStack();
+            _row = 0;
+            _selected = -1;
+            _worn = false;
+            _reading = false;
+            _chooseMemberSlot = -1;
+            _confirmDropSlot = -1;
+            _droppingFunds = false;
+            _onChanged?.Invoke();
+            Render();
+        }, name: "SortPack", disabled: _state.Bag.All(s => s.Empty), tip: "Stack identical items and sort backpack", fontSize: 11);
         StoneUi.Rule(packPanel, 14, 38, centerW - 28);
 
         const int scrollW = 20, cellGap = 6;
@@ -438,7 +487,7 @@ internal sealed partial class InventoryScreen
                 selected: !_worn && _selected == index,
                 onSelect: () => Pick(false, captured),
                 onScroll: Scroll,
-                onDoubleClick: !s.Empty && Items.Get(s.Id).EquipmentSlot != "None" ? () => EquipFromPack(captured) : null,
+                onDoubleClick: PackDoubleClickAction(captured, s),
                 onRightClick: () => Use(false, captured),
                 onDrop: from => Drop(from, false, captured),
                 draggable: true,
@@ -447,8 +496,8 @@ internal sealed partial class InventoryScreen
 
         StoneUi.ScrollBar(packPanel, centerW - 14 - scrollW, gridY, cellH * 4 + cellGap * 3, _row, 4, Scroll);
         string packHint = _inCombat
-            ? "Drag to equip or right-click to use."
-            : "Drag to equip or onto a portrait to give.";
+            ? "Drag to equip or onto portrait · Double-click or right-click to use."
+            : "Double-click to equip/use · Drag onto portrait to give.";
         StoneUi.Body(packPanel, packHint, 14, bodyH - 38, centerW - 28, 32, 11, StoneUi.Muted, wrap: true, valign: VerticalAlignment.Center);
 
         // RIGHT PANEL: Character Summary + Selected Item Inspector (or Document Reader / Drink-Learn Chooser)

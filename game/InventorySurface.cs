@@ -134,6 +134,8 @@ internal static class InventorySurface
 
 internal partial class InventoryCell : Button
 {
+    internal static event Action<string>? DragStarted;
+    internal static event Action? DragEnded;
     internal string SlotKey = "";
     internal bool CanDrag;
     internal Texture2D? ItemImage;
@@ -145,7 +147,13 @@ internal partial class InventoryCell : Button
         var preview = new TextureRect { Texture = ItemImage, CustomMinimumSize = new(48,48),
             TextureFilter = TextureFilterEnum.Nearest, MouseFilter = MouseFilterEnum.Ignore };
         SetDragPreview(preview);
+        DragStarted?.Invoke(SlotKey);
         return SlotKey;
+    }
+    public override void _Notification(int what)
+    {
+        if (what == NotificationDragEnd)
+            DragEnded?.Invoke();
     }
     public override bool _CanDropData(Vector2 position, Variant data) => DropItem != null &&
         data.VariantType == Variant.Type.String &&

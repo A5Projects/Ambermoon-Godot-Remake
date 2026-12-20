@@ -7,17 +7,52 @@ using static Interface;
 
 public partial class Expedition
 {
+    private sealed record AutomapEntryMeta(int Index, int EventIndex, string AutomapType = "None");
+    private sealed class AutomapMapMeta { public AutomapEntryMeta[] EventEntries = []; }
+    private sealed record AutomapObjectMeta(int Index, string AutomapType = "None");
+    private sealed class AutomapLabMeta { public WorldWall[] Walls = []; public AutomapObjectMeta[] Objects = []; }
+
+    private static string? MapAutomapType(string? automapType) => automapType switch
+    {
+        "Riddlemouth" => "Riddlemouth",
+        "Teleporter" => "Teleport",
+        "Spinner" => "Spinner",
+        "Trap" => "Trap",
+        "Trapdoor" => "TrapDoor",
+        "Special" => "Special",
+        "Door" => "DoorClosed",
+        "DoorOpen" => "DoorOpen",
+        "Merchant" => "Merchant",
+        "Tavern" => "Inn",
+        "Chest" => "ChestClosed",
+        "ChestOpened" => "ChestOpen",
+        "Exit" => "Exit",
+        "Pile" => "Pile",
+        _ => null,
+    };
+
+    internal const int WorldMapItemId = 160;
+
+    internal bool HasOverworldWorldMap() =>
+        !FirstPerson &&
+        WorldAtlas.Find(MapId) is { Surface: true, World: "Lyramion" } &&
+        Journal.HasPartyItem(WorldMapItemId);
+
     internal void OpenAutomap()
     {
         if (!FirstPerson)
         {
+            if (HasOverworldWorldMap()) { OpenWorldMap(); return; }
             Notify("Local map is only available in towns and dungeons.");
             return;
         }
         int id = MapId;
         var map = Journal.Events.Apply(WorldAtlas.Map(id));
-        var lab = WorldAtlas.Read<WorldLab>($"labs/{map.Labdata}-{map.Palette}.json");
-        var walls = lab.Walls.ToDictionary(w => w.Index);
+        var mapMeta = WorldAtlas.Read<AutomapMapMeta>($"maps/{id}.json");
+        var labMeta = WorldAtlas.Read<AutomapLabMeta>($"labs/{map.Labdata}-{map.Palette}.json");
+        var walls = labMeta.Walls.ToDictionary(w => w.Index);
+        var objects = labMeta.Objects.ToDictionary(o => o.Index);
+        var entries = mapMeta.EventEntries;
         var discovered = map.GotoPoints.Where(p => Journal.TravelPoints.Contains(id, p)).ToArray();
         var feet = CurrentFeet;
         var cell = (Vector2I)feet.Floor();
@@ -132,37 +167,38 @@ public partial class Expedition
             {
                 wallGrid[idx] = true;
             }
-            else if (kind == 2 && walls.TryGetValue(map.Element[idx], out var w))
+            else if (kind == 2 && walls.TryGetValue(map.Element[idx], out var wallMeta))
             {
-                switch (w.AutomapType)
-                {
-                    case "Wall": wallGrid[idx] = true; break;
-                    case "Riddlemouth": wallGrid[idx] = true; icon = "Riddlemouth"; break;
-                    case "Door": wallGrid[idx] = true; icon = "DoorClosed"; break;
-                    case "DoorOpen": wallGrid[idx] = true; icon = "DoorOpen"; break;
-                    case "Exit": wallGrid[idx] = true; icon = "Exit"; break;
-                    case "Chest": icon = "ChestClosed"; break;
-                    case "ChestOpened": icon = "ChestOpen"; break;
-                }
+                if (wallMeta.AutomapType is "Wall" or "Riddlemouth" or "Door" or "DoorOpen" or "Exit" or "Merchant" or "Tavern")
+                    wallGrid[idx] = true;
+            }
+
+            // Follow original Ambermoon automap priority (EventAutomapTypes -> Wall AutomapType -> Object AutomapType),
+            // so ladders/stairs/exits on 3D maps always show Exit instead of Teleport sparkles or Special.
+            int entryId = idx < map.Event.Length ? map.Event[idx] : 0;
+            if (entryId > 0 && entryId <= entries.Length && !Journal.Events.EventDisabled(id, entryId - 1))
+                icon = MapAutomapType(entries[entryId - 1].AutomapType);
+
+            if (icon == null)
+            {
+                if (kind == 2 && walls.TryGetValue(map.Element[idx], out var w))
+                    icon = MapAutomapType(w.AutomapType);
+                else if (kind == 1 && objects.TryGetValue(map.Element[idx], out var obj))
+                    icon = MapAutomapType(obj.AutomapType);
             }
 
             var ev = WorldAtlas.EventAt(id, new(x, y), Journal.Events);
             if (ev != null)
             {
-                string? evIcon = ev.Type switch
-                {
-                    "EnterPlace" => ev.PlaceType == "Inn" ? "Inn" : "Merchant",
-                    "Riddlemouth" => "Riddlemouth",
-                    "Spinner" => "Spinner",
-                    "Trap" => "Trap",
-                    "Chest" => (ev.RealChestIndex > 0 && Journal.Locks.ChestOpen(ev.RealChestIndex) && IsChestEmpty(ev.ChestIndex))
-                        ? "ChestOpen" : "ChestClosed",
-                    "Door" => Journal.Locks.DoorOpen(ev.DoorIndex) ? "DoorOpen" : "DoorClosed",
-                    "Teleport" => icon is "DoorClosed" or "DoorOpen" or "Exit" ? icon : "Teleport",
-                    "Action" or "Question" or "ChangeTile" => icon ?? "Special",
-                    _ => null,
-                };
-                if (evIcon != null) icon = evIcon;
+                if (icon == "ChestClosed" && ev.Type == "Chest" && ev.RealChestIndex > 0 &&
+                    Journal.Locks.ChestOpen(ev.RealChestIndex) && IsChestEmpty(ev.ChestIndex))
+                    icon = "ChestOpen";
+                else if (icon == "DoorClosed" && ev.Type == "Door" && Journal.Locks.DoorOpen(ev.DoorIndex))
+                    icon = "DoorOpen";
+                else if (icon == null && ev.Type == "EnterPlace")
+                    icon = ev.PlaceType == "Inn" ? "Inn" : "Merchant";
+                else if (icon == null && ev.Type == "Riddlemouth")
+                    icon = "Riddlemouth";
             }
 
             if (icon == null && Journal.Spoils.At(id, new(x, y)) != null)
@@ -220,6 +256,39 @@ public partial class Expedition
             });
     }
 
+    internal void OpenWorldMap()
+    {
+        string title = Items.Get(WorldMapItemId).Title;
+        var (stage, stageW, stageH, _) = BeginStoneOverlay(
+            "automap",
+            "World map",
+            title,
+            onRailPick: memberId => SelectMember(memberId),
+            activeRailId: SelectedMemberId,
+            showFundsInTopBar: false,
+            onResize: OpenWorldMap);
+
+        const int pad = 10;
+        int panelW = stageW - pad * 2;
+        int panelH = stageH - pad * 2;
+        var panel = StoneUi.Panel(stage, pad, pad, panelW, panelH, inset: false, brass: true);
+
+        StoneUi.Heading(panel, title, 16, 10, 260, 26, 14, StoneUi.Amber, translate: false);
+        StoneUi.Body(panel, "Scroll to zoom · Drag to pan", 282, 12, Math.Max(140, panelW - 420), 22, 12,
+            StoneUi.Sage, wrap: false, align: HorizontalAlignment.Right);
+
+        string mapKey = _preferences.Bindings.PrimaryLabel(BindAction.Automap);
+        StoneUi.BarButton(panel, "Close", panelW - 128, 8, 114, 30, ReturnFromMenuPage,
+            name: "Leave", iconUiName: "exit", tip: GameText.F($"Close ({mapKey} / Esc)"), fontSize: 12);
+        StoneUi.Rule(panel, 14, 43, panelW - 28);
+
+        var mapWell = StoneUi.Well(panel, 12, 49, panelW - 24, panelH - 61);
+        var canvas = Put(mapWell, new WorldMapCanvas(), 4, 4, panelW - 32, panelH - 69);
+        canvas.Name = "WorldMapCanvas";
+        canvas.Setup(WorldMapArt.Lyramion(GameText.German), ReturnFromMenuPage);
+        _primary = ReturnFromMenuPage;
+    }
+
     bool IsChestEmpty(int chestId)
     {
         if (!Items.Catalog.Chests.ContainsKey(chestId)) return false;
@@ -240,6 +309,7 @@ internal static class AutomapIcons
     {
         _sheet = null;
         _rects = null;
+        WorldMapArt.Release();
     }
 
     internal static (Texture2D Sheet, Rect2 Region)? Region(string name, int frame)
@@ -290,6 +360,8 @@ internal partial class AutomapCanvas : Control
         6 => "PinDirectionLeft",
         _ => "PinDirectionUpLeft",
     };
+
+    internal string? MarkerAt(int x, int y) => (uint)x < _w && (uint)y < _h ? _markers[x + y * _w] : null;
 
     internal void Setup(int width, int height, bool[] explored, bool[] walls, string?[] markers,
         List<(Vector2 Pos, string Icon)> actors, WorldGoto[] gotos, Vector2 feet, float heading,
@@ -534,5 +606,167 @@ internal partial class AutomapCanvas : Control
             DrawRect(new Rect2(bx, by, bw, bh), new Color("#e2be6c"), false, 1.2f);
             DrawString(font, new Vector2(bx + 7f, by + 15f), tag, HorizontalAlignment.Left, -1, 13, new Color("#fff4d2"));
         }
+    }
+}
+
+internal static class WorldMapArt
+{
+    const string ArchivePath = "res://art/interface/worldmap.bin";
+    static ImageTexture? _en, _de;
+
+    internal static ImageTexture Lyramion(bool german)
+    {
+        ref var cached = ref (german ? ref _de : ref _en);
+        if (cached != null) return cached;
+        using var zip = new ZipReader();
+        if (zip.Open(ArchivePath) != Error.Ok)
+            throw new InvalidOperationException($"Could not open {ArchivePath}");
+        byte[] baseBytes = zip.ReadFile("lyramion.jpg");
+        byte[] textBytes = zip.ReadFile(german ? "lyramion_de.png" : "lyramion_en.png");
+        using var baseImg = new Image();
+        if (baseImg.LoadJpgFromBuffer(baseBytes) != Error.Ok)
+            throw new InvalidOperationException("Could not decode Lyramion world map image.");
+        using var textImg = new Image();
+        if (textImg.LoadPngFromBuffer(textBytes) != Error.Ok)
+            throw new InvalidOperationException("Could not decode Lyramion world map labels.");
+        baseImg.Convert(Image.Format.Rgba8);
+        if (textImg.GetFormat() != Image.Format.Rgba8) textImg.Convert(Image.Format.Rgba8);
+        baseImg.BlendRect(textImg, new Rect2I(0, 0, textImg.GetWidth(), textImg.GetHeight()), Vector2I.Zero);
+        baseImg.GenerateMipmaps();
+        return cached = ImageTexture.CreateFromImage(baseImg);
+    }
+
+    internal static void Release()
+    {
+        _en = null;
+        _de = null;
+    }
+}
+
+internal partial class WorldMapCanvas : Control
+{
+    const float MinZoom = 1f, MaxZoom = 3.5f, WheelZoomStep = 1.18f;
+    Texture2D? _texture;
+    Action? _onClose;
+    float _zoom = 1f;
+    Vector2 _pan = Vector2.Zero;
+    bool _dragging;
+    Vector2 _dragStart, _panStart;
+
+    internal Texture2D? MapTexture => _texture;
+    internal float Zoom => _zoom;
+
+    internal void Setup(Texture2D texture, Action onClose)
+    {
+        _texture = texture;
+        _onClose = onClose;
+        _zoom = 1f;
+        _pan = Vector2.Zero;
+        _dragging = false;
+        MouseFilter = MouseFilterEnum.Stop;
+        ClipContents = true;
+        TextureFilter = TextureFilterEnum.LinearWithMipmaps;
+        QueueRedraw();
+    }
+
+    Vector2 BaseFitSize()
+    {
+        if (_texture == null) return Vector2.Zero;
+        Vector2 tex = _texture.GetSize();
+        if (tex.X <= 0 || tex.Y <= 0) return Vector2.Zero;
+        float pad = 6f;
+        float availW = MathF.Max(1f, Size.X - pad * 2f);
+        float availH = MathF.Max(1f, Size.Y - pad * 2f);
+        float scale = MathF.Min(availW / tex.X, availH / tex.Y);
+        return tex * scale;
+    }
+
+    Rect2 MapRect()
+    {
+        Vector2 sz = BaseFitSize() * _zoom;
+        Vector2 pos = (Size - sz) * .5f + _pan;
+        return new Rect2(pos, sz);
+    }
+
+    void ClampPan()
+    {
+        if (_zoom <= 1.005f) { _pan = Vector2.Zero; return; }
+        Vector2 sz = BaseFitSize() * _zoom;
+        float maxX = MathF.Max(0f, (sz.X - Size.X) * .5f + 16f);
+        float maxY = MathF.Max(0f, (sz.Y - Size.Y) * .5f + 16f);
+        _pan = new Vector2(Math.Clamp(_pan.X, -maxX, maxX), Math.Clamp(_pan.Y, -maxY, maxY));
+    }
+
+    void ZoomAt(float nextZoom, Vector2 localFocus)
+    {
+        float clamped = Math.Clamp(nextZoom, MinZoom, MaxZoom);
+        if (Mathf.IsEqualApprox(clamped, _zoom)) return;
+        float ratio = clamped / _zoom;
+        Vector2 center = Size * .5f;
+        _pan = (localFocus - center) - (localFocus - center - _pan) * ratio;
+        _zoom = clamped;
+        ClampPan();
+        QueueRedraw();
+    }
+
+    public override void _GuiInput(InputEvent ev)
+    {
+        if (ev is InputEventMouseButton mb)
+        {
+            if (mb.Pressed && mb.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
+            {
+                ZoomAt(_zoom * (mb.ButtonIndex == MouseButton.WheelUp ? WheelZoomStep : 1f / WheelZoomStep), mb.Position);
+                AcceptEvent();
+                return;
+            }
+            if (mb.ButtonIndex == MouseButton.Left)
+            {
+                if (mb.Pressed)
+                {
+                    if (mb.DoubleClick)
+                    {
+                        ZoomAt(_zoom > 1.25f ? 1f : 2.2f, mb.Position);
+                        AcceptEvent();
+                        return;
+                    }
+                    if (_zoom > 1.01f)
+                    {
+                        _dragging = true;
+                        _dragStart = mb.Position;
+                        _panStart = _pan;
+                        AcceptEvent();
+                    }
+                }
+                else _dragging = false;
+                return;
+            }
+            if (mb.ButtonIndex == MouseButton.Right && mb.Pressed)
+            {
+                _onClose?.Invoke();
+                AcceptEvent();
+                return;
+            }
+        }
+        else if (ev is InputEventMouseMotion mm)
+        {
+            if (_dragging)
+            {
+                _pan = _panStart + (mm.Position - _dragStart);
+                ClampPan();
+                QueueRedraw();
+                AcceptEvent();
+                return;
+            }
+            MouseDefaultCursorShape = _zoom > 1.01f ? CursorShape.Drag : CursorShape.Arrow;
+        }
+    }
+
+    public override void _Draw()
+    {
+        DrawRect(new Rect2(Vector2.Zero, Size), new Color("#0d0f12"));
+        if (_texture == null) return;
+        var rect = MapRect();
+        DrawTextureRect(_texture, rect, false);
+        DrawRect(rect, new Color(0.84f, 0.70f, 0.42f, 0.45f), false, 1.2f);
     }
 }

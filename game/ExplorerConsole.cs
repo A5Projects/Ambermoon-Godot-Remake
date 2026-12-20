@@ -7,6 +7,7 @@ using static Interface;
 public partial class Expedition
 {
     readonly List<string> _consoleHistory = new();
+    Action? _refreshConsole;
     const string ConsoleHelp =
         "maps [name]     items [name]     where     clear\n" +
         "teleport <map> [x y [direction]]     noclip [0/1]     fly [0/1]\n" +
@@ -19,6 +20,9 @@ public partial class Expedition
         "Irritated", "Crazy", "Sleep", "Panic", "Blind", "Drugged",
         "Exhausted", "Fleeing", "Lamed", "Poisoned", "Petrified", "Diseased", "Aging"
     ];
+
+    int ConsoleLightLevel() => Math.Clamp(Journal.BuffLevel(0), 0, 3);
+    int ConsoleClairvoyanceLevel() => Math.Clamp((Journal.BuffLevel(4) + 19) / 20, 0, 3);
 
     private void OpenConsole()
     {
@@ -34,17 +38,55 @@ public partial class Expedition
         const int pad = 10;
         int pw = w - pad * 2, ph = h - pad * 2;
         var panel = StoneUi.Panel(stage, pad, pad, pw, ph, inset: false, brass: true);
-        StoneUi.Heading(panel, heading, 20, 14, pw - 40, 26, 14, StoneUi.Amber);
-        StoneUi.Rule(panel, 20, 44, pw - 40);
+        StoneUi.Heading(panel, heading, 20, 12, pw - 40, 26, 14, StoneUi.Amber);
+        StoneUi.Rule(panel, 20, 42, pw - 40);
 
-        int wellH = Math.Max(140, ph - 176);
-        var logWell = StoneUi.Well(panel, 20, 54, pw - 40, wellH);
+        int inputY = ph - 104;
+        int bodyY = 50;
+        int innerW = pw - 40;
+        int colGap = 14;
+        int leftW = Math.Clamp((int)(innerW * 0.50f), 360, 560);
+        int rightX = 20 + leftW + colGap;
+        int rightW = Math.Max(220, innerW - leftW - colGap);
+        int wellY = bodyY + 26;
+        int wellH = Math.Max(140, inputY - wellY - 12);
+
+        StoneUi.Heading(panel, "Commands", 20, bodyY, 102, 22, 14, StoneUi.Amber);
+        StoneUi.Body(panel, "Click to toggle, run, or pre-fill", 124, bodyY + 2, Math.Max(120, leftW - 104), 20, 11, StoneUi.Muted,
+            wrap: false, align: HorizontalAlignment.Right, valign: VerticalAlignment.Center);
+        StoneUi.Heading(panel, "Output", rightX, bodyY, rightW, 22, 14, StoneUi.Amber);
+
+        var cmdWell = StoneUi.Well(panel, 20, wellY, leftW, wellH);
+        var cmdScroll = Put(cmdWell, new ScrollContainer
+        {
+            Name = "ConsoleCommandsScroll",
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            VerticalScrollMode = ScrollContainer.ScrollMode.Auto
+        }, 8, 8, leftW - 16, wellH - 16);
+        StoneUi.StyleScrollBar(cmdScroll);
+
+        var cmdMargin = new MarginContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        cmdMargin.AddThemeConstantOverride("margin_left", 2);
+        cmdMargin.AddThemeConstantOverride("margin_right", 14);
+        cmdMargin.AddThemeConstantOverride("margin_top", 2);
+        cmdMargin.AddThemeConstantOverride("margin_bottom", 6);
+        cmdScroll.AddChild(cmdMargin);
+
+        var cmdList = new VBoxContainer
+        {
+            Name = "ConsoleCommandsList",
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
+        };
+        cmdList.AddThemeConstantOverride("separation", 4);
+        cmdMargin.AddChild(cmdList);
+
+        var logWell = StoneUi.Well(panel, rightX, wellY, rightW, wellH);
         var log = Put(logWell, new RichTextLabel
         {
             Name = "ConsoleOutput",
             ScrollFollowing = true,
             SelectionEnabled = true
-        }, 12, 10, pw - 64, wellH - 20);
+        }, 12, 10, rightW - 24, wellH - 20);
         log.AddThemeFontSizeOverride("normal_font_size", 14);
         log.AddThemeColorOverride("default_color", StoneUi.Ivory);
         log.AddThemeStyleboxOverride("normal", StoneUi.EmptyStyle);
@@ -59,11 +101,6 @@ public partial class Expedition
             vbar.AddThemeStyleboxOverride("grabber_pressed", Box(StoneUi.Amber, StoneUi.Ivory));
         }
 
-        void Refresh() => log.Text = string.Join("\n\n", _consoleHistory);
-        if (_consoleHistory.Count == 0) _consoleHistory.Add(GameText.T(ConsoleHelp));
-        Refresh();
-
-        int inputY = ph - 110;
         var entry = Put(panel, new LineEdit
         {
             Name = "ConsoleInput",
@@ -73,6 +110,23 @@ public partial class Expedition
         }, 20, inputY, pw - 180, 38);
         StoneUi.StyleLineEdit(entry, 14);
 
+        var badgeOffStyle = MakeBadgeStyle(new Color("#24261f"), new Color("#4d4f41"));
+        var badgeOnStyle = MakeBadgeStyle(new Color("#253a20"), StoneUi.Good);
+        var badgeAmberStyle = MakeBadgeStyle(new Color("#3f3820"), StoneUi.Amber);
+        var stateUpdaters = new List<Action>();
+
+        void RefreshOutput()
+        {
+            bool empty = _consoleHistory.Count == 0;
+            log.AddThemeColorOverride("default_color", empty ? StoneUi.Muted : StoneUi.Ivory);
+            log.Text = empty ? GameText.T("Select a command on the left or type below.") : string.Join("\n\n", _consoleHistory);
+        }
+
+        void RefreshState()
+        {
+            foreach (var update in stateUpdaters) update();
+        }
+
         void Submit(string command)
         {
             if (string.IsNullOrWhiteSpace(command)) return;
@@ -81,19 +135,369 @@ public partial class Expedition
             else _consoleHistory.Add("› " + command.Trim() + "\n" + result);
             if (_consoleHistory.Count > 64) _consoleHistory.RemoveAt(0);
             if (Page != "console") { Notify(result); return; }
-            Refresh();
+            RefreshOutput();
+            RefreshState();
             entry.Clear();
             entry.GrabFocus();
         }
+
+        void Prefill(string command)
+        {
+            entry.Text = command + " ";
+            entry.CaretColumn = entry.Text.Length;
+            entry.GrabFocus();
+        }
+
+        void AddSectionHeader(string title, bool first = false)
+        {
+            if (!first)
+                cmdList.AddChild(new Control { CustomMinimumSize = new Vector2(0, 6), MouseFilter = Control.MouseFilterEnum.Ignore });
+            var hdr = new Label
+            {
+                Text = GameText.T(title),
+                SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+                MouseFilter = Control.MouseFilterEnum.Ignore
+            };
+            hdr.AddThemeFontSizeOverride("font_size", 12);
+            hdr.AddThemeColorOverride("font_color", StoneUi.Amber);
+            cmdList.AddChild(hdr);
+            cmdList.AddChild(new ColorRect
+            {
+                CustomMinimumSize = new Vector2(0, 1),
+                SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+                Color = new Color(StoneUi.Brass.R, StoneUi.Brass.G, StoneUi.Brass.B, 0.34f),
+                MouseFilter = Control.MouseFilterEnum.Ignore
+            });
+        }
+
+        void AddToggleRow(string key, string desc, Func<bool> isActive, Func<string> badgeText, Action onPress)
+        {
+            var btn = new Button
+            {
+                Name = $"ConsoleCmd_{key}",
+                CustomMinimumSize = new Vector2(0, 30),
+                SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+                FocusMode = Control.FocusModeEnum.None,
+                MouseDefaultCursorShape = CursorShape.PointingHand
+            };
+            btn.SetMeta("command_key", key);
+            btn.AddThemeStyleboxOverride("focus", StoneUi.EmptyStyle);
+            btn.Pressed += onPress;
+            cmdList.AddChild(btn);
+
+            var row = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+            row.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+            row.OffsetLeft = 2; row.OffsetTop = 2; row.OffsetRight = -8; row.OffsetBottom = -2;
+            row.AddThemeConstantOverride("separation", 8);
+            btn.AddChild(row);
+
+            var stripe = new ColorRect
+            {
+                CustomMinimumSize = new Vector2(4, 0),
+                SizeFlagsVertical = Control.SizeFlags.ExpandFill,
+                MouseFilter = Control.MouseFilterEnum.Ignore
+            };
+            row.AddChild(stripe);
+
+            var cmdLabel = new Label
+            {
+                Text = key,
+                CustomMinimumSize = new Vector2(112, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                ClipText = true,
+                MouseFilter = Control.MouseFilterEnum.Ignore
+            };
+            cmdLabel.AddThemeFontSizeOverride("font_size", 13);
+            row.AddChild(cmdLabel);
+
+            var descLabel = new Label
+            {
+                Text = GameText.T(desc),
+                SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+                VerticalAlignment = VerticalAlignment.Center,
+                ClipText = true,
+                MouseFilter = Control.MouseFilterEnum.Ignore
+            };
+            descLabel.AddThemeFontSizeOverride("font_size", 12);
+            row.AddChild(descLabel);
+
+            var badgePanel = new PanelContainer
+            {
+                CustomMinimumSize = new Vector2(54, 20),
+                SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
+                MouseFilter = Control.MouseFilterEnum.Ignore
+            };
+            row.AddChild(badgePanel);
+
+            var badgeLabel = new Label
+            {
+                Name = $"ConsoleBadge_{key}",
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                MouseFilter = Control.MouseFilterEnum.Ignore
+            };
+            badgeLabel.AddThemeFontSizeOverride("font_size", 11);
+            badgePanel.AddChild(badgeLabel);
+
+            stateUpdaters.Add(() =>
+            {
+                bool on = isActive();
+                btn.AddThemeStyleboxOverride("normal", StoneUi.MakeBarStyle(
+                    on ? new Color("#3a442f") : new Color("#33362c"),
+                    on ? new Color("#88bd6f") : new Color("#595b4c"), false, 0, 0));
+                btn.AddThemeStyleboxOverride("hover", StoneUi.MakeBarStyle(
+                    on ? new Color("#475438") : StoneUi.HoverBg, StoneUi.Amber, false, 0, 0));
+                btn.AddThemeStyleboxOverride("pressed", StoneUi.MakeBarStyle(StoneUi.PressedBg, StoneUi.Amber, true, 0, 0));
+                stripe.Color = on ? StoneUi.Good : new Color("#4d4f41");
+                cmdLabel.AddThemeColorOverride("font_color", on ? StoneUi.Amber : StoneUi.Ivory);
+                descLabel.AddThemeColorOverride("font_color", on ? StoneUi.Ivory : StoneUi.Muted);
+                badgePanel.AddThemeStyleboxOverride("panel", on ? badgeOnStyle : badgeOffStyle);
+                badgeLabel.Text = badgeText();
+                badgeLabel.AddThemeColorOverride("font_color", on ? StoneUi.Good : StoneUi.Muted);
+            });
+        }
+
+        // Section 1: Toggles
+        AddSectionHeader("Toggles", first: true);
+        AddToggleRow("godmode", "Invulnerable", () => BattleGodMode,
+            () => GameText.T(BattleGodMode ? "On" : "Off"), () => Submit("godmode"));
+        AddToggleRow("notired", "No fatigue", () => NoTired,
+            () => GameText.T(NoTired ? "On" : "Off"), () => Submit("notired"));
+        AddToggleRow("noencounters", "No patrols", () => NoEncounters,
+            () => GameText.T(NoEncounters ? "On" : "Off"), () => Submit("noencounters"));
+        AddToggleRow("noclip", "Walk through walls", () => _noClip,
+            () => GameText.T(_noClip ? "On" : "Off"), () => Submit("noclip"));
+        AddToggleRow("fly", "World flight", () => _world?.Flying == true,
+            () => GameText.T(_world?.Flying == true ? "On" : "Off"), () => Submit("fly"));
+        AddToggleRow("light", "Dungeon light", () => ConsoleLightLevel() > 0,
+            () => ConsoleLightLevel() is int lv && lv > 0 ? $"Lv {lv}" : GameText.T("Off"),
+            () => Submit($"light {(ConsoleLightLevel() + 1) % 4}"));
+        AddToggleRow("clairvoyance", "Reveal map & traps", () => ConsoleClairvoyanceLevel() > 0,
+            () => ConsoleClairvoyanceLevel() is int lv && lv > 0 ? $"Lv {lv}" : GameText.T("Off"),
+            () => Submit($"clairvoyance {(ConsoleClairvoyanceLevel() + 1) % 4}"));
+
+        // Section 2: Instant actions
+        AddSectionHeader("Instant actions");
+        var actionGrid = new GridContainer
+        {
+            Columns = 3,
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
+        };
+        actionGrid.AddThemeConstantOverride("h_separation", 6);
+        actionGrid.AddThemeConstantOverride("v_separation", 5);
+        cmdList.AddChild(actionGrid);
+
+        (string Cmd, bool CombatOnly, bool ExploreOnly)[] instantActions =
+        [
+            ("heal", false, true),
+            ("cure", false, true),
+            ("revive", false, true),
+            ("explore", false, true),
+            ("unlock", false, true),
+            ("berserk", false, true),
+            ("netsrak", false, true),
+            ("level", false, true),
+            ("win", true, false),
+            ("where", false, false),
+            ("maps", false, false),
+            ("items", false, false),
+            ("clear", false, false)
+        ];
+
+        foreach (var (cmd, combatOnly, exploreOnly) in instantActions)
+        {
+            var btn = new Button
+            {
+                Name = $"ConsoleCmd_{cmd}",
+                Text = cmd,
+                CustomMinimumSize = new Vector2(0, 28),
+                SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+                FocusMode = Control.FocusModeEnum.None,
+                ClipText = true
+            };
+            btn.SetMeta("command_key", cmd);
+            btn.AddThemeFontSizeOverride("font_size", 13);
+            btn.AddThemeColorOverride("font_hover_color", StoneUi.Amber);
+            btn.AddThemeColorOverride("font_pressed_color", StoneUi.Amber);
+            btn.AddThemeColorOverride("font_disabled_color", new Color("#747566"));
+            btn.AddThemeStyleboxOverride("hover", StoneUi.MakeBarStyle(StoneUi.HoverBg, StoneUi.Amber, false, 6, 6));
+            btn.AddThemeStyleboxOverride("pressed", StoneUi.MakeBarStyle(StoneUi.PressedBg, StoneUi.Amber, true, 6, 6));
+            btn.AddThemeStyleboxOverride("disabled", StoneUi.MakeBarStyle(StoneUi.DisabledBg, new Color("#484a3d"), false, 6, 6));
+            btn.AddThemeStyleboxOverride("focus", StoneUi.EmptyStyle);
+            string commandName = cmd;
+            btn.Pressed += () => Submit(commandName);
+            actionGrid.AddChild(btn);
+
+            stateUpdaters.Add(() =>
+            {
+                bool enabled = combatOnly
+                    ? ActiveBattle?.Outcome == CombatOutcome.Ongoing
+                    : !exploreOnly || !CombatActive;
+                bool accent = combatOnly && enabled;
+                btn.Disabled = !enabled;
+                btn.MouseDefaultCursorShape = enabled ? CursorShape.PointingHand : CursorShape.Arrow;
+                btn.AddThemeColorOverride("font_color", accent ? StoneUi.Amber : StoneUi.Ivory);
+                btn.AddThemeStyleboxOverride("normal", StoneUi.MakeBarStyle(
+                    accent ? new Color("#4a4835") : StoneUi.TileBg,
+                    accent ? StoneUi.Brass : StoneUi.BevelMid, false, 6, 6));
+            });
+        }
+
+        // Section 3: Commands with input
+        AddSectionHeader("Commands with input");
+        (string Cmd, string Syntax, bool ExploreOnly, bool CarryBadge)[] inputCommands =
+        [
+            ("teleport", "teleport <map> [x y]", true, false),
+            ("give", "give <item> [n]", false, false),
+            ("gold", "gold <n>", false, false),
+            ("food", "food <n>", false, false),
+            ("xp", "xp <n>", true, false),
+            ("time", "time <0-23>", true, false),
+            ("carryweight", "carryweight <kg>", false, true)
+        ];
+
+        foreach (var (cmd, syntax, exploreOnly, carryBadge) in inputCommands)
+        {
+            var btn = new Button
+            {
+                Name = $"ConsoleCmd_{cmd}",
+                CustomMinimumSize = new Vector2(0, 30),
+                SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+                FocusMode = Control.FocusModeEnum.None
+            };
+            btn.SetMeta("command_key", cmd);
+            btn.AddThemeStyleboxOverride("focus", StoneUi.EmptyStyle);
+            string commandName = cmd;
+            btn.Pressed += () => Prefill(commandName);
+            cmdList.AddChild(btn);
+
+            var row = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+            row.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+            row.OffsetLeft = 2; row.OffsetTop = 2; row.OffsetRight = -8; row.OffsetBottom = -2;
+            row.AddThemeConstantOverride("separation", 8);
+            btn.AddChild(row);
+
+            var stripe = new ColorRect
+            {
+                CustomMinimumSize = new Vector2(4, 0),
+                SizeFlagsVertical = Control.SizeFlags.ExpandFill,
+                MouseFilter = Control.MouseFilterEnum.Ignore
+            };
+            row.AddChild(stripe);
+
+            var syntaxLabel = new Label
+            {
+                Text = syntax,
+                SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+                VerticalAlignment = VerticalAlignment.Center,
+                ClipText = true,
+                MouseFilter = Control.MouseFilterEnum.Ignore
+            };
+            syntaxLabel.AddThemeFontSizeOverride("font_size", 13);
+            row.AddChild(syntaxLabel);
+
+            PanelContainer? badgePanel = null;
+            Label? badgeLabel = null;
+            if (carryBadge)
+            {
+                badgePanel = new PanelContainer
+                {
+                    CustomMinimumSize = new Vector2(54, 20),
+                    SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
+                    MouseFilter = Control.MouseFilterEnum.Ignore
+                };
+                row.AddChild(badgePanel);
+
+                badgeLabel = new Label
+                {
+                    Name = $"ConsoleBadge_{cmd}",
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    MouseFilter = Control.MouseFilterEnum.Ignore
+                };
+                badgeLabel.AddThemeFontSizeOverride("font_size", 11);
+                badgePanel.AddChild(badgeLabel);
+            }
+            else
+            {
+                var arrow = new Label
+                {
+                    Text = "›",
+                    CustomMinimumSize = new Vector2(14, 0),
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    MouseFilter = Control.MouseFilterEnum.Ignore
+                };
+                arrow.AddThemeFontSizeOverride("font_size", 14);
+                arrow.AddThemeColorOverride("font_color", StoneUi.Brass);
+                row.AddChild(arrow);
+            }
+
+            stateUpdaters.Add(() =>
+            {
+                bool enabled = !exploreOnly || !CombatActive;
+                bool activeCarry = carryBadge && InventoryState.ExtraCarryKg > 0;
+                btn.Disabled = !enabled;
+                btn.MouseDefaultCursorShape = enabled ? CursorShape.PointingHand : CursorShape.Arrow;
+                btn.AddThemeStyleboxOverride("normal", StoneUi.MakeBarStyle(
+                    activeCarry ? new Color("#47412b") : new Color("#33362c"),
+                    activeCarry ? StoneUi.Amber : new Color("#595b4c"), false, 0, 0));
+                btn.AddThemeStyleboxOverride("hover", StoneUi.MakeBarStyle(
+                    activeCarry ? new Color("#544d32") : StoneUi.HoverBg, StoneUi.Amber, false, 0, 0));
+                btn.AddThemeStyleboxOverride("pressed", StoneUi.MakeBarStyle(StoneUi.PressedBg, StoneUi.Amber, true, 0, 0));
+                btn.AddThemeStyleboxOverride("disabled", StoneUi.MakeBarStyle(StoneUi.DisabledBg, new Color("#484a3d"), false, 0, 0));
+                stripe.Color = !enabled ? new Color("#3e4035") : activeCarry ? StoneUi.Amber : StoneUi.Brass;
+                syntaxLabel.AddThemeColorOverride("font_color",
+                    !enabled ? new Color("#747566") : activeCarry ? StoneUi.Amber : StoneUi.Ivory);
+                if (badgePanel != null && badgeLabel != null)
+                {
+                    badgePanel.AddThemeStyleboxOverride("panel", activeCarry ? badgeAmberStyle : badgeOffStyle);
+                    badgeLabel.Text = activeCarry ? $"+{InventoryState.ExtraCarryKg} kg" : GameText.T("Off");
+                    badgeLabel.AddThemeColorOverride("font_color", activeCarry ? StoneUi.Amber : StoneUi.Muted);
+                }
+            });
+        }
+
+        _refreshConsole = () =>
+        {
+            if (Page != "console" || !GodotObject.IsInstanceValid(panel)) { _refreshConsole = null; return; }
+            RefreshState();
+        };
+        RefreshOutput();
+        RefreshState();
+
         entry.TextSubmitted += Submit;
         StoneUi.BarButton(panel, "Run", pw - 150, inputY, 130, 38, () => Submit(entry.Text), name: "ConsoleRun", accent: true);
         StoneUi.Body(panel, "Map coordinates start at 1.", 20, ph - 54, pw - 210, 34, 13, StoneUi.Muted,
             wrap: false, valign: VerticalAlignment.Center);
         StoneUi.BarButton(panel, "Return   Esc", pw - 186, ph - 58, 166, 38, ReturnFromMenuPage, name: "ConsoleReturn");
         entry.GrabFocus();
+
+        static StyleBoxFlat MakeBadgeStyle(Color bg, Color border)
+        {
+            var sb = new StyleBoxFlat
+            {
+                BgColor = bg,
+                BorderColor = border,
+                ContentMarginLeft = 6,
+                ContentMarginRight = 6,
+                ContentMarginTop = 1,
+                ContentMarginBottom = 1
+            };
+            sb.SetBorderWidthAll(1);
+            sb.SetCornerRadiusAll(3);
+            return sb;
+        }
     }
 
     internal string ExecuteCommand(string command)
+    {
+        string result = ExecuteCommandCore(command);
+        if (Page == "console") _refreshConsole?.Invoke();
+        return result;
+    }
+
+    private string ExecuteCommandCore(string command)
     {
         string[] args = command.Trim().Split(' ',StringSplitOptions.RemoveEmptyEntries);
         if (args.Length==0) return "";
@@ -202,6 +606,7 @@ public partial class Expedition
                 int lv = 3;
                 if (args.Length>2 || args.Length==2 && (!int.TryParse(args[1], out lv) || lv is <0 or >3))
                     return "Use light [0–3].";
+                if (lv > 0 && Journal.BuffLevel(0) > lv) Journal.ChangeBuffs(0, false, 0, 0);
                 Journal.ChangeBuffs(0, lv>0, lv, 180);
                 UpdateWorldLight();
                 return lv==0 ? "Light buff cleared." : GameText.F($"Light level {lv} enabled.");
@@ -211,6 +616,7 @@ public partial class Expedition
                 int lv = 3;
                 if (args.Length>2 || args.Length==2 && (!int.TryParse(args[1], out lv) || lv is <0 or >3))
                     return "Use clairvoyance [0–3].";
+                if (lv > 0 && Journal.BuffLevel(4) > lv*20) Journal.ChangeBuffs(4, false, 0, 0);
                 Journal.ChangeBuffs(4, lv>0, lv*20, 180);
                 return lv==0 ? "Clairvoyance cleared." : GameText.F($"Clairvoyance level {lv} enabled.");
             }

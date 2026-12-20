@@ -36,7 +36,7 @@ public partial class RouteCheck
     {
         var g=_game;
         await RescueDifficulty(CombatDifficulty.Story);
-        await Tap(Key.F6);
+        g.ToggleTown(); await Frames(2);
         await CheckEgilFromTown();
         Checkpoint.Save(g);
         await Tap(Key.F8); PressPartyButton("Talk"); PressPartyButton("Ask to leave"); await Tap(Key.Enter);

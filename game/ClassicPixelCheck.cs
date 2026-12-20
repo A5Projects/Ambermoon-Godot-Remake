@@ -30,13 +30,13 @@ public partial class RouteCheck
         }
         finally { KeyState(Key.S,false); }
         await Until(() => !House.IsMoving,"Finish the step");
-        await Tap(Key.F6);
+        _game.ToggleTown(); await Frames(2);
         var town = _game.Town!;
         Check(_game.InTown && _game.Classic2x,"Carry the selected pixel scale to Spannenberg");
         await Pair("townsman");
-        for (int i = 0; i < Spannenberg.Views.Length; ++i) await Tap(Key.F4);
+        for (int i = 0; i < Spannenberg.Views.Length; ++i) { _game.VisitNextView(); await Frames(2); }
         Check(town.Feet.DistanceTo(new(24.50f,28.28f)) < .001f && Mathf.IsEqualApprox(town.Pitch,-.27f),
-            "F4 faces the small bush cluster in the lane");
+            "Dev Landmark faces the small bush cluster in the lane");
         await Pair("bushes");
         Check(town.RestorePose(new(21.5f,28.5f),0,0),"Face the oak avenue and repeated paving");
         await Pair("avenue");
@@ -51,7 +51,7 @@ public partial class RouteCheck
             await Tap(Key.P);
         }
         finally { KeyState(Key.W,false); }
-        await Tap(Key.F6);
+        _game.ToggleTown(); await Frames(2);
         House.RestorePose(new(2,3),3);
         await Tap(Key.A);
         Check(_game.Below && _game.Classic2x,"Descend the house stair using Classic 2×");

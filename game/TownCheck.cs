@@ -10,9 +10,9 @@ public partial class RouteCheck
     {
         SetLightingHour(12); // This comparison uses the published noon sky palette.
         var bedside = House.PlayerCell;
-        await Tap(Key.F6);
+        _game.ToggleTown(); await Frames(2);
         var town = _game.Town!;
-        Check(_game.InTown && town.Feet.DistanceTo(new Vector2(15.5f,28.5f)) < .001f,"F6 enters at the published south gate");
+        Check(_game.InTown && town.Feet.DistanceTo(new Vector2(15.5f,28.5f)) < .001f,"ToggleTown enters at the published south gate");
         Check(town.People.Count > 0 && !town.UseModels && town.ModelCount == 0,"Residents are placed on map 263 with procedural 3D prop meshes disabled");
         var drawings = town.FindChild("ScenerySprites",true,false).FindChildren("*","Sprite3D",true,false).OfType<Sprite3D>().ToArray();
         Check(!town.UseModels && drawings.Length == 198 && drawings.All(s => s.IsVisibleInTree()
@@ -37,12 +37,12 @@ public partial class RouteCheck
             for (int i = 0; i < Spannenberg.Views.Length; i++)
             {
                 var stop = Spannenberg.Views[i];
-                await Tap(Key.F4);
-                Check(town.Feet.DistanceTo(stop.Feet) < .001f,"F4 reaches " + stop.Name);
+                _game.VisitNextView(); await Frames(2);
+                Check(town.Feet.DistanceTo(stop.Feet) < .001f,"VisitNextView reaches " + stop.Name);
                 await CompareTown("view-" + i);
             }
-            await Tap(Key.F4);
-            Check(town.Feet.DistanceTo(new Vector2(15.5f,28.5f)) < .001f,"F4 completes the circuit at the city gate");
+            _game.VisitNextView(); await Frames(2);
+            Check(town.Feet.DistanceTo(new Vector2(15.5f,28.5f)) < .001f,"VisitNextView completes the circuit at the city gate");
             var resident = town.People.Residents.First(r => r.Name.Equals("OTRAM",StringComparison.OrdinalIgnoreCase));
             Vector2 residentEye = default;
             foreach (var direction in new[]{Vector2.Right,Vector2.Down,Vector2.Left,Vector2.Up})
@@ -97,20 +97,20 @@ public partial class RouteCheck
         Check(town.Heading != beforeTurn,"Keyboard turning changes the street view");
         var beforeSave = town.Feet;
         Checkpoint.Save(_game);
-        await Tap(Key.F4);
+        _game.VisitNextView(); await Frames(2);
         await Tap(Key.F9);
         Check(_game.InTown && town.Feet.DistanceTo(beforeSave) < .001f,"A town checkpoint restores the street position");
-        await Tap(Key.F6);
+        _game.ToggleTown(); await Frames(2);
         Check(!_game.InTown && !_game.Below && House.PlayerCell == bedside,"Return to the same bedside");
         House.RestorePose(new(2,3),3);
         await Tap(Key.A);
         Check(_game.Below,"Enter the cellar via the original stair");
         await AcknowledgeCellarArrival();
         var landing = _game.Cellar.Feet;
-        await Tap(Key.F6);
+        _game.ToggleTown(); await Frames(2);
         Checkpoint.Save(_game);
         await Tap(Key.F9);
-        await Tap(Key.F6);
+        _game.ToggleTown(); await Frames(2);
         Check(!_game.InTown && _game.Below && _game.Cellar.Feet == landing,"A saved town visit returns to its cellar landing");
 
         async Task CompareTown(string name)

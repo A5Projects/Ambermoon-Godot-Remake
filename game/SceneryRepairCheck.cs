@@ -22,7 +22,7 @@ public partial class RouteCheck
                 "The fireplace casts a translucent contact shadow at its right jamb");
         }
         SetLightingHour(12); // Sample daylight town pixels rather than the 22:30 opening clock.
-        await Tap(Key.F6);
+        _game.ToggleTown(); await Frames(2);
         var town=_game.Town!;
         _game.UpdateWorldLight();
         _game.SetProcess(false);

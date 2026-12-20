@@ -7,6 +7,7 @@ public partial class Expedition
 {
     bool _followingPointer;
     Vector2 _walkPointer;
+    internal bool FollowingPointer => _followingPointer;
     TextureRect ExplorationImage=>AtHouse ? _upImage : InWorld ? _worldImage! : InTown ? _townImage! : _downImage;
     Vector2 ViewPoint(Vector2 point,TextureRect picture,SubViewport view)=>
         (point-picture.GlobalPosition)*(Vector2)view.Size/picture.Size;
@@ -15,9 +16,24 @@ public partial class Expedition
 
     Vector2I PointerWalkDirection()
     {
-        if(!_followingPointer || Page!="" || FirstPerson || !ExplorationImage.GetGlobalRect().HasPoint(_walkPointer))
+        if(!_followingPointer || Page!="" || FirstPerson)
             return Vector2I.Zero;
-        var goal=(Vector2I)PointerMapPoint(_walkPointer).Floor();
+        var rect=ExplorationImage.GetGlobalRect();
+        if(rect.Size.X<=0 || rect.Size.Y<=0)
+            return Vector2I.Zero;
+        // On 2D overworld maps the camera tracks the party directly, so compare the cursor offset
+        // against CurrentFeet (not integer-floored cells) and never drop movement if dragged near edges.
+        if(InWorld && _world!.IsSurface)
+        {
+            var delta=PointerMapPoint(_walkPointer)-CurrentFeet;
+            return new Vector2I(
+                MathF.Abs(delta.X)>=.5f ? Math.Sign(delta.X) : 0,
+                MathF.Abs(delta.Y)>=.5f ? Math.Sign(delta.Y) : 0);
+        }
+        var clamped=new Vector2(
+            Math.Clamp(_walkPointer.X,rect.Position.X,rect.End.X-.5f),
+            Math.Clamp(_walkPointer.Y,rect.Position.Y,rect.End.Y-.5f));
+        var goal=(Vector2I)PointerMapPoint(clamped).Floor();
         return (goal-(Vector2I)CurrentFeet.Floor()).Sign();
     }
 
@@ -56,7 +72,7 @@ public partial class Expedition
         bool captured=FirstPerson && Input.MouseMode==Input.MouseModeEnum.Captured;
         Vector2 point=captured ? picture.GetCenter() : click.Position;
         if(_radialOpen) return false;
-        if(!picture.HasPoint(point) || !captured && (_menuButton.IsVisibleInTree() && _menuButton.GetGlobalRect().HasPoint(point) || QuickBarHit(point) || PartyHudHit(point)))
+        if(!picture.HasPoint(point) || !captured && (_menuButton.IsVisibleInTree() && _menuButton.GetGlobalRect().HasPoint(point) || QuickBarHit(point) || PartyHudHit(point) || InstrumentHudHit(point)))
         {
             if(Page=="context") ClosePage();
             return false;

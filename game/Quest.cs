@@ -113,37 +113,74 @@ public sealed partial class Quest
     internal string MemberPortrait(int id,bool redrawn)=>
         IsMemberDead(id) ? Companion.DeadPortraitPath(redrawn) : Companion.PortraitPath(PortraitIndex(id),redrawn);
 
-    internal string FormatText(string source)=>Typeset(source,Party.Describe(Party.Members[0]),Party.Describe(Party.TextLeader));
-    internal static string Typeset(string source,Companion? self=null,Companion? leader=null)
+    internal const int RuneAlphabetItemId = 145;
+    internal bool HasRuneAlphabet => HasPartyItem(RuneAlphabetItemId);
+    internal string FormatText(string source)=>Typeset(source,Party.Describe(Party.Members[0]),Party.Describe(Party.TextLeader),decodeRunes:HasRuneAlphabet);
+    internal static string Typeset(string source,Companion? self=null,Companion? leader=null,bool decodeRunes=true)
     {
-        string text=System.Text.RegularExpressions.Regex.Replace(source,@"~(?:INK +\d+|RUN1|NORM)~ ?",string.Empty,
+        string sex1=leader?.Gender=="Female" ? (GameText.German?"SIE":"SHE") : (GameText.German?"ER":"HE");
+        string sex2=leader?.Gender=="Female" ? (GameText.German?"IHR":"HER") : (GameText.German?"SEIN":"HIS");
+        string pre=System.Text.RegularExpressions.Regex.Replace(source,@"~INK +\d+~ ?",string.Empty,
             System.Text.RegularExpressions.RegexOptions.IgnoreCase)
-            .Replace("~SEX1~",leader?.Gender=="Female" ? (GameText.German?"SIE":"SHE") : (GameText.German?"ER":"HE"),StringComparison.OrdinalIgnoreCase)
-            .Replace("~SEX2~",leader?.Gender=="Female" ? (GameText.German?"IHR":"HER") : (GameText.German?"SEIN":"HIS"),StringComparison.OrdinalIgnoreCase)
-            .Replace("^", "\n\n").Replace(">", GameText.German?"„":"“").Replace("<", GameText.German?"“":"”");
-        // The released German prose is set in capitals. Keep them so noun and
-        // proper-name spelling survives the original disk representation.
-        if (GameText.German) return SubstituteParty(text);
-        text=text.ToLowerInvariant();
-        var letters = text.ToCharArray();
-        bool start = true;
-        for (int i = 0; i < letters.Length; i++)
+            .Replace("~SEX1~",sex1,StringComparison.OrdinalIgnoreCase)
+            .Replace("~SEX2~",sex2,StringComparison.OrdinalIgnoreCase)
+            .Replace("^","\n\n").Replace('$',' ').Replace(">",GameText.German?"„":"“").Replace("<",GameText.German?"“":"”");
+
+        if (decodeRunes || !pre.Contains("~RUN1~",StringComparison.OrdinalIgnoreCase))
         {
-            if (start && char.IsLetter(letters[i]))
-            {
-                letters[i] = char.ToUpperInvariant(letters[i]);
-                start = false;
-            }
-            if (letters[i] is '.' or '!' or '?' or '\n') start = true;
+            string plain=System.Text.RegularExpressions.Regex.Replace(pre,@"~(?:RUN1|NORM)~ ?",string.Empty,
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            bool start=true;
+            return SubstituteParty(GameText.German ? plain : FormatEnglish(plain,ref start)).Trim();
         }
-        text = new string(letters).Replace(" i ", " I ").Replace(" i'", " I'");
-        foreach (string name in new[] { "Thalion", "Shandra", "Lyramion", "Twinlake", "Newlake", "Karwain", "Bala", "Wine",
-            "Spannenberg", "Tolimar", "Nagier", "Father Anthony", "Father Antony", "Egil", "Nelvin", "Trasric", "Selena", "Sariel", "Oknard" })
-            text = text.Replace(name.ToLowerInvariant(), name, StringComparison.Ordinal);
-        return SubstituteParty(text);
+
+        var parts=System.Text.RegularExpressions.Regex.Split(pre,@"(~(?:RUN1|NORM)~ ?)",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        var result=new System.Text.StringBuilder(pre.Length);
+        bool inRune=false, sentenceStart=true;
+        foreach (string part in parts)
+        {
+            if (part.Length==0) continue;
+            if (part.StartsWith("~RUN1~",StringComparison.OrdinalIgnoreCase)) { inRune=true; continue; }
+            if (part.StartsWith("~NORM~",StringComparison.OrdinalIgnoreCase)) { inRune=false; continue; }
+            if (inRune)
+            {
+                string encoded=RuneText.Encode(SubstituteParty(part));
+                result.Append(encoded);
+                foreach (char ch in encoded)
+                {
+                    if (ch is '.' or '!' or '?' or '\n') sentenceStart=true;
+                    else if (ch is >=RuneText.FirstRune and <=RuneText.LastRune || char.IsLetter(ch)) sentenceStart=false;
+                }
+            }
+            else
+            {
+                result.Append(SubstituteParty(GameText.German ? part : FormatEnglish(part,ref sentenceStart)));
+            }
+        }
+        return result.ToString().Trim();
+
+        static string FormatEnglish(string value,ref bool start)
+        {
+            var letters=value.ToLowerInvariant().ToCharArray();
+            for (int i=0;i<letters.Length;i++)
+            {
+                if (start && char.IsLetter(letters[i]))
+                {
+                    letters[i]=char.ToUpperInvariant(letters[i]);
+                    start=false;
+                }
+                if (letters[i] is '.' or '!' or '?' or '\n') start=true;
+            }
+            string formatted=new string(letters).Replace(" i "," I ").Replace(" i'"," I'");
+            foreach (string name in new[] { "Thalion", "Shandra", "Lyramion", "Twinlake", "Newlake", "Karwain", "Bala", "Wine",
+                "Spannenberg", "Tolimar", "Nagier", "Father Anthony", "Father Antony", "Egil", "Nelvin", "Trasric", "Selena", "Sariel", "Oknard" })
+                formatted=formatted.Replace(name.ToLowerInvariant(),name,StringComparison.Ordinal);
+            return formatted;
+        }
 
         string SubstituteParty(string value)=>value.Replace("~self~",self?.Title??"Thalion",StringComparison.OrdinalIgnoreCase)
             .Replace("~lead~",leader?.Title??"Thalion",StringComparison.OrdinalIgnoreCase)
-            .Replace("~invn~",(leader??self)?.Title??"Thalion",StringComparison.OrdinalIgnoreCase).Trim();
+            .Replace("~invn~",(leader??self)?.Title??"Thalion",StringComparison.OrdinalIgnoreCase);
     }
 }

@@ -154,15 +154,33 @@ public partial class RouteCheck
             $"All {palaceFires.Length} Baron's Palace chandelier & candle lights stay continuously active.");
         await Sample("barons-palace-chandeliers",g.World.GetViewport());
 
-        Check(g.GoTo(260),"Enter Old Cave (21 cave candle niches).");
+        Check(SceneLighting.GetFlameSpec("textures/p06/object151.png")==null
+            && SceneLighting.GetFlameSpec("textures/p06/object093.png")==null
+            && SceneLighting.GetFlameSpec("textures/p06/object094.png")==null
+            && SceneLighting.GetFlameSpec("textures/p06/object095.png")==null,
+            "Hanging cave ceiling bats (object093..095, object151) are never treated as light sources.");
+        Check(SceneLighting.GetFlameSpec("textures/p06/object141.png")!=null
+            && SceneLighting.GetFlameSpec("textures/p06/object061.png")!=null,
+            "Real cave campfires (object141) and braziers (object061) remain warm light sources.");
+
+        Check(g.GoTo(260),"Enter Old Cave (ceiling bats must NOT emit light).");
         var caveLab=g.World!.GetChildren().OfType<WorldLabyrinth>().Single();
         var caveFires=caveLab.GetChildren().OfType<OmniLight3D>().ToArray();
-        Check(caveFires.Length>=15 && caveFires.All(f=>f.Visible && f.DistanceFadeEnabled),
-            $"All {caveFires.Length} Old Cave candle niches cast warm firelight.");
-        var nicheCell=(Vector2I)new Vector2(caveFires[0].Position.X,caveFires[0].Position.Z).Floor();
+        Check(caveFires.Length==0,
+            $"Old Cave ceiling bats emit zero fixture lights (found {caveFires.Length}).");
+        q.ActivateLightSpell(34);
+        await Sample("old-cave-bats",g.World.GetViewport());
+        q.ClearActiveBuffs();
+
+        Check(g.GoTo(280),"Enter Orc Cave (9 burning braziers & campfires).");
+        var orcLab=g.World!.GetChildren().OfType<WorldLabyrinth>().Single();
+        var orcFires=orcLab.GetChildren().OfType<OmniLight3D>().ToArray();
+        Check(orcFires.Length==9 && orcFires.All(f=>f.Visible && f.DistanceFadeEnabled),
+            $"All {orcFires.Length} Orc Cave braziers & campfires cast warm firelight.");
+        var orcFireCell=(Vector2I)new Vector2(orcFires[0].Position.X,orcFires[0].Position.Z).Floor();
         foreach(var d in new[]{Vector2I.Down,Vector2I.Up,Vector2I.Left,Vector2I.Right})
-            if(g.GoTo(260,nicheCell+d,WorldAtlas.Direction(d==Vector2I.Down?"Up":d==Vector2I.Up?"Down":d==Vector2I.Left?"Right":"Left"))) break;
-        await Sample("old-cave-niches",g.World.GetViewport());
+            if(g.GoTo(280,orcFireCell+d,WorldAtlas.Direction(d==Vector2I.Down?"Up":d==Vector2I.Up?"Down":d==Vector2I.Left?"Right":"Left"))) break;
+        await Sample("orc-cave-fires",g.World.GetViewport());
 
         Check(g.GoTo(346),"Enter Dorina's Cave (sandstone cave floor/ceiling).");
         await Sample("dorina-cave-floor",g.World.GetViewport());

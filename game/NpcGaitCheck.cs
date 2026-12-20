@@ -38,7 +38,7 @@ public partial class RouteCheck
             && ResidentGait.Scheduled(scheduled,map,0,2)==(Vector2.Right,0f),
             "A scheduled actor crosses the interaction boundary smoothly at midnight and stands still afterwards.");
 
-        await Tap(Key.F6);
+        _game.ToggleTown(); await Frames(2);
         var town = _game.Town!;
         _game.SetProcess(false);
         try
@@ -88,7 +88,7 @@ public partial class RouteCheck
             }
         }
         finally { _game.SetProcess(true); }
-        await Tap(Key.F6);
+        _game.ToggleTown(); await Frames(2);
         await CheckOverheadNpcGait();
     }
 }

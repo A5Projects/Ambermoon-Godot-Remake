@@ -159,11 +159,13 @@ internal sealed partial class TownEnvironment
         if (redrawn)
         {
             paint.SetShaderParameter("ridge_painted",GD.Load<Texture2D>("res://art/world/sky/horizon0_hd.png"));
+            paint.SetShaderParameter("ground_color",new Color("#566654"));
             paint.SetShaderParameter("has_ridge",true);
         }
         else
         {
             paint.SetShaderParameter("ridge",WorldAtlas.Texture("textures/p05/horizon0.png",false));
+            paint.SetShaderParameter("ground_color",new Color("#337700"));
             paint.SetShaderParameter("has_ridge",true);
         }
         paint.SetShaderParameter("original",!redrawn);

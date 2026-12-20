@@ -236,6 +236,10 @@ internal sealed partial class PartyVitals
         if(id==1) Changed?.Invoke();
         return true;
     }
+    internal Func<CombatDifficulty>? DifficultyProvider { get; set; }
+    internal int SpellLearnChance(int id, CombatDifficulty difficulty) =>
+        difficulty == CombatDifficulty.Story ? 100 : Math.Clamp(Skill(id, 8), 0, 100);
+
     internal string LearnScroll(int id,int bagSlot,InventoryState? from=null)
     {
         from??=_pack;
@@ -249,7 +253,8 @@ internal sealed partial class PartyVitals
         if (d.Spells.Contains(spellId)) return "This spell is already known.";
         if (d.Slp<spell.Learn) return GameText.F($"Learning {spell.Name} requires {spell.Learn} spell learning points.");
         if (!from.TakeOffered(bagSlot,item.Id)) return "The scroll cannot be used.";
-        bool success=Random.Shared.Next(100)<Skill(id,8);
+        int chance=SpellLearnChance(id,DifficultyProvider?.Invoke() ?? CombatDifficulty.Original);
+        bool success=chance>=100 || Random.Shared.Next(100)<chance;
         d=d with {Slp=d.Slp-spell.Learn,Spells=success ? d.Spells.Append(spellId).Order().ToArray() : d.Spells};
         Put(id,Current(id) with {Development=d});
         return success ? GameText.F($"{(_pack.ActiveParty?.Describe(id)??PartyRoster.Get(id)).Title} learned {spell.Name}.") : "The scroll crumbles. The spell was not learned.";

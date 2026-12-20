@@ -26,7 +26,7 @@ internal sealed partial class CombatBattle
     {
         target.Conditions|=CombatCondition.DeadCorpse;
         InvalidateOrders(target);
-        Log(GameText.F($"{target.Name} falls."),target);
+        Log(GameText.F($"{target.Name} falls."),target,isDeath:true);
     }
 
     CombatOrder? ForcedOrder(Combatant actor)
@@ -71,12 +71,23 @@ internal sealed partial class CombatBattle
             }
             Log(GameText.F($"{actor.Name} casts {spell.Name}."),actor,kind:CombatOrderKind.Cast); return;
         }
+        if (spell.Target=="EnemyRow")
+        {
+            int row=order.TargetCell/6;
+            bool targetEnemy=!actor.Enemy;
+            var targets=_units.Where(u=>u.Alive && u.Enemy==targetEnemy && u.Cell/6==row).OrderBy(u=>u.Cell).ToArray();
+            foreach (var target in targets) ApplySpell(actor,target,spell);
+            return;
+        }
+        if (spell.Target is "AllEnemies" or "AllFriends")
+        {
+            bool targetEnemy=spell.Target=="AllEnemies" ? !actor.Enemy : actor.Enemy;
+            var targets=_units.Where(u=>u.Alive && u.Enemy==targetEnemy).OrderBy(u=>u.Cell).ToArray();
+            foreach (var target in targets) ApplySpell(actor,target,spell);
+            return;
+        }
         if (aim==null) return;
-        var targets=spell.Target switch {
-            "EnemyRow"=>_units.Where(u=>u.Alive && u.Enemy==aim.Enemy && u.Cell/6==aim.Cell/6).ToArray(),
-            "AllEnemies" or "AllFriends"=>_units.Where(u=>u.Alive && u.Enemy==aim.Enemy).ToArray(),
-            _=>new[]{aim} };
-        foreach (var target in targets) ApplySpell(actor,target,spell);
+        ApplySpell(actor,aim,spell);
     }
 
     void ApplySpell(Combatant actor,Combatant target,CombatSpell spell)

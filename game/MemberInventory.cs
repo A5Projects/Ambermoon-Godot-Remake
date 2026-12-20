@@ -1,8 +1,19 @@
 using System;
 using System.Linq;
 
+internal enum DropRejectReason { None, Full, TooHeavy, Unavailable }
+
 internal sealed partial class InventoryState
 {
+    internal DropRejectReason CanAcceptItem(InventorySlot slot)
+    {
+        if (slot.Empty) return DropRejectReason.Unavailable;
+        if (Insert(Bag, slot, slot.Amount) == null) return DropRejectReason.Full;
+        var item = Items.Get(slot.Id);
+        if (CarriedWeight + (long)item.Weight * slot.Amount > WeightLimit) return DropRejectReason.TooHeavy;
+        return DropRejectReason.None;
+    }
+
     internal int OwnerId { get; }=1;
     readonly Action<InventoryState>? _saveMember;
     internal Func<int>? Strength;

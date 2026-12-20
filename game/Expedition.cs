@@ -448,7 +448,7 @@ public partial class Expedition : Control
         return Town;
     }
 
-    private void ToggleTown()
+    internal void ToggleTown()
     {
         if (Page != "") return;
         if (InWorld) { TownFromWorld = true; SwitchView(false,true); return; }
@@ -469,7 +469,7 @@ public partial class Expedition : Control
         Notify(next ? "Scenery: New" : "Scenery: Classic");
     }
 
-    private void VisitNextView()
+    internal void VisitNextView()
     {
         if (InTown && Page == "") Notify(Town!.NextView());
     }
@@ -942,8 +942,6 @@ public partial class Expedition : Control
                 break;
             case Key.F10 when noMods && !subModalActive && (CombatActive || Page is "" or "options" or "combat-defeat" or "game-over"): if (Page=="options") ClosePage(); else OpenOptions(); break;
             case Key.F11 when noMods && !subModalActive && _preferences.EffectiveDevTools && (CombatActive || Page is "" or "console"): if (Page=="console") ClosePage(); else OpenConsole(); break;
-            case Key.F6 when noMods && _preferences.EffectiveDevTools && Page == "": ToggleTown(); break;
-            case Key.F4 when noMods && _preferences.EffectiveDevTools && InTown && Page == "": VisitNextView(); break;
             case Key.P when noMods && Page == "": ToggleClassicPixels(); break;
             case Key.Pageup when noMods && _scroll != null: _scroll.ScrollVertical -= 180; break;
             case Key.Pagedown when noMods && _scroll != null: _scroll.ScrollVertical += 180; break;

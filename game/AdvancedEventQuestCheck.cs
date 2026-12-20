@@ -267,7 +267,20 @@ public partial class RouteCheck
                 !deFiltered.Contains("GENERELLE ÄNDERUNGEN",StringComparison.OrdinalIgnoreCase) &&
                 !deFiltered.Contains("ATTACKEN PRO RUNDE",StringComparison.OrdinalIgnoreCase),
                 "German secret-room bookshelf note keeps Episode III quest remarks and omits Generelle Änderungen");
+            string deSign233=deDoc.RootElement.GetProperty("233").GetProperty("Texts")[0].GetString()!;
+            string deSignRunic=Quest.Typeset(deSign233,decodeRunes:false);
+            string deSignReadable=Quest.Typeset(deSign233,decodeRunes:true);
+            Check(RuneText.ContainsRunes(deSignRunic) && deSignRunic.Contains((char)(RuneText.FirstRune+27)) &&
+                !deSignRunic.Contains('$') && !deSignRunic.Contains("SNAKESIGN",StringComparison.OrdinalIgnoreCase) &&
+                !RuneText.ContainsRunes(deSignReadable) && deSignReadable.Contains("SNAKESIGN",StringComparison.OrdinalIgnoreCase) &&
+                !deSignReadable.Contains('$'),
+                "German runic signpost encodes Ü/letters to authentic runes without Rune-Table and decodes cleanly with it");
         }
+        string unclosedOrb=q.FormatText(WorldAtlas.Map(465).GetText(2));
+        Check(!q.HasRuneAlphabet && RuneText.ContainsRunes(unclosedOrb) &&
+            unclosedOrb.Contains("discover some runes",StringComparison.OrdinalIgnoreCase) &&
+            !unclosedOrb.Contains("map is the key",StringComparison.OrdinalIgnoreCase),
+            "Unclosed Advanced ~RUN1~ glass orb text still renders its runic clue as runes");
 
         Checkpoint.Save(g);
         await Tap(Key.F9);

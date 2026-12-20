@@ -92,6 +92,11 @@ internal sealed class ExplorerPreferences
     internal static readonly int[] Caps = {0, 60, 90, 120, 144, 165, 240, 360, 480};
     internal static readonly int[] AutoBattleRoundChoices = {0, 5, 10, 15, -1};
     internal static readonly int[] AutosaveChoices = {0, 10, 20, 30};
+    internal static readonly string[] BattleSpeedLabels = {"Slow", "Normal", "Fast", "Very fast"};
+    internal static readonly double[] ManualBeatDurations = {0.95, 0.62, 0.36, 0.18};
+    internal static readonly double[] AutoBeatDurations = {0.36, 0.24, 0.15, 0.08};
+    internal static readonly double[] AutoRoundGapDurations = {0.24, 0.16, 0.11, 0.06};
+    internal static readonly float[] MonsterAnimSpeedScales = {0.75f, 1.0f, 1.45f, 2.1f};
     internal const int MinAutoFpsCeiling = 240;
     internal const int HardFpsCeiling = 480;
     internal const int MenuFpsCeiling = 120;
@@ -106,8 +111,16 @@ internal sealed class ExplorerPreferences
     internal Artwork Artwork2D = Artwork.Redrawn, Artwork3D = Artwork.Redrawn;
     internal Artwork ArtworkPortraits { get; set; } = Artwork.Redrawn;
     internal int Cap = 0, Scale = 1, Edges = 1, TownFog = 2, QuickUiScale = 0, AutoBattleRounds = 2;
+    internal int BattleSpeed { get; set; } = 1;
     internal int AutosaveMinutes { get; set; } = 10;
     internal int AutosaveChoiceIndex => Math.Max(0, Array.IndexOf(AutosaveChoices, AutosaveMinutes));
+    internal double CombatBeatSeconds(bool autoBattle)
+    {
+        int idx = Math.Clamp(BattleSpeed, 0, BattleSpeedLabels.Length - 1);
+        return autoBattle ? AutoBeatDurations[idx] : ManualBeatDurations[idx];
+    }
+    internal double AutoRoundGapSeconds => AutoRoundGapDurations[Math.Clamp(BattleSpeed, 0, BattleSpeedLabels.Length - 1)];
+    internal float CombatAnimSpeedScale => MonsterAnimSpeedScales[Math.Clamp(BattleSpeed, 0, BattleSpeedLabels.Length - 1)];
     internal float QuickMenuScaleFactor => QuickUiScale == 1 ? 1.5f : 1.0f;
     internal int ResolvedAutoBattleRounds => AutoBattleRoundChoices[Math.Clamp(AutoBattleRounds, 0, AutoBattleRoundChoices.Length - 1)];
     internal FirstPersonView View;
@@ -195,6 +208,7 @@ internal sealed class ExplorerPreferences
                 Math.Clamp(cfg.GetValue("video","fov_steps",0).AsInt32(),-2,2));
             if (Enum.TryParse<CombatDifficulty>(cfg.GetValue("combat","difficulty",defaultDifficulty.ToString()).AsString(),out var difficulty)
                 && Enum.IsDefined(difficulty)) Difficulty=difficulty;
+            BattleSpeed = Math.Clamp(cfg.GetValue("combat","battle_speed",BattleSpeed).AsInt32(),0,BattleSpeedLabels.Length-1);
             GlobalFunds = cfg.GetValue("gameplay","global_funds",GlobalFunds).AsBool();
             DevTools = cfg.GetValue("gameplay","dev_tools",DevTools).AsBool();
             AutoBattleRounds = Math.Clamp(cfg.GetValue("gameplay","auto_battle_rounds",AutoBattleRounds).AsInt32(),0,AutoBattleRoundChoices.Length-1);
@@ -242,6 +256,7 @@ internal sealed class ExplorerPreferences
         cfg.SetValue("controls","quick_ui_scale",QuickUiScale);
         cfg.SetValue("controls","pitch_limit",(int)View.Pitch);
         cfg.SetValue("combat","difficulty",Difficulty.ToString());
+        cfg.SetValue("combat","battle_speed",BattleSpeed);
         cfg.SetValue("gameplay","global_funds",GlobalFunds);
         cfg.SetValue("gameplay","dev_tools",DevTools);
         cfg.SetValue("gameplay","auto_battle_rounds",AutoBattleRounds);

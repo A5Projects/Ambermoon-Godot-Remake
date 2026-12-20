@@ -1,8 +1,8 @@
-# Publish Checklist — `Ambermoon-Godot-Remake` (`v0.2.0` Beta)
+# Publish Checklist — `Ambermoon-Godot-Remake` (`v0.3.0` Beta)
 
-Follow these steps from the project root to commit and publish **`v0.2.0` (Beta)** at `https://github.com/A5Projects/Ambermoon-Godot-Remake`.
+Follow these steps from the project root to commit and publish **`v0.3.0` (Beta)** at `https://github.com/A5Projects/Ambermoon-Godot-Remake`.
 
-> **Pre-flight status**: `README.md`, `RELEASE-NOTES.md`, `Build.ps1`, `docs/screenshots/*.png` (all 11 PNGs), `Release/Ambermoon/`, `Release/Ambermoon-Godot-Remake-v0.2.0-win64.zip`, and `Release/SHA256SUMS.txt` are staged and ready. `git commit`, `git push`, and `gh release create` have intentionally NOT been run yet.
+> **Pre-flight status**: `README.md`, `RELEASE-NOTES.md`, `Build.ps1`, `docs/screenshots/*.png` (all 11 PNGs), `Release/Ambermoon/`, `Release/Ambermoon-Godot-Remake-v0.3.0-win64.zip`, and `Release/SHA256SUMS.txt` are staged and ready. `git commit`, `git push`, and `gh release create` have intentionally NOT been run yet.
 
 ---
 
@@ -14,7 +14,7 @@ git status
 
 Verify in `git status`:
 - **Excluded (NOT listed)**: `Windows/`, `Release/`, `game/.godot/`, `game/bin/`, `game/obj/`, `Saves/`, `/screenshots/`, `__pycache__/`, `*.log`, `*.tmp`, `game/art/town/_gen_tmp/`.
-- **Included (listed)**: `README.md`, `RELEASE-NOTES.md`, `PUBLISH-CHECKLIST.md`, `Build.ps1`, `docs/screenshots/` (11 PNGs), updated `game/` source, locale, and HD assets.
+- **Included (listed)**: `README.md`, `RELEASE-NOTES.md`, `PUBLISH-CHECKLIST.md`, `Build.ps1`, `docs/screenshots/` (11 PNGs), updated `game/` source, locale, `fx.bin`, `worldmap.bin`, and HD assets.
 
 ## 2. Verify Zero Files Exceed GitHub’s 100 MB Hard Limit
 
@@ -33,26 +33,26 @@ Expected result:
 
 ```powershell
 Get-Content Release\SHA256SUMS.txt
-(Get-FileHash Release\Ambermoon-Godot-Remake-v0.2.0-win64.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+(Get-FileHash Release\Ambermoon-Godot-Remake-v0.3.0-win64.zip -Algorithm SHA256).Hash.ToLowerInvariant()
 ```
 
 Confirm both hashes match identically (and match `RELEASE-NOTES.md`), and that `Windows\Saves\` and `Windows\screenshots\` remain untouched.
 
-## 4. Commit & Push `v0.2.0` (Beta)
+## 4. Commit & Push `v0.3.0` (Beta)
 
 ```powershell
 git add -A
-git commit -m "Release v0.2.0 (Beta)"
+git commit -m "Release v0.3.0 (Beta)"
 git push
 ```
 
-## 5. Publish GitHub Pre-Release `v0.2.0`
+## 5. Publish GitHub Pre-Release `v0.3.0`
 
 ```powershell
-gh release create v0.2.0 `
-  Release/Ambermoon-Godot-Remake-v0.2.0-win64.zip `
+gh release create v0.3.0 `
+  Release/Ambermoon-Godot-Remake-v0.3.0-win64.zip `
   Release/SHA256SUMS.txt `
-  --title "Ambermoon Godot Remake v0.2.0 (Beta)" `
+  --title "Ambermoon Godot Remake v0.3.0 (Beta)" `
   --notes-file RELEASE-NOTES.md `
   --prerelease
 ```
@@ -60,5 +60,5 @@ gh release create v0.2.0 `
 ## 6. Post-Publish Sanity Checks
 
 1. Open `https://github.com/A5Projects/Ambermoon-Godot-Remake` and confirm all 11 screenshots in `README.md` render cleanly and the Beta + Immersive Edition notices appear at the top.
-2. Open `https://github.com/A5Projects/Ambermoon-Godot-Remake/releases/tag/v0.2.0` and confirm the Pre-release badge, `Ambermoon-Godot-Remake-v0.2.0-win64.zip`, and `SHA256SUMS.txt` are attached.
+2. Open `https://github.com/A5Projects/Ambermoon-Godot-Remake/releases/tag/v0.3.0` and confirm the Pre-release badge, `Ambermoon-Godot-Remake-v0.3.0-win64.zip`, and `SHA256SUMS.txt` are attached.
 3. Optional: download the zip to a clean folder, verify its SHA-256 hash, extract, and double-click `Ambermoon.exe` to confirm fresh-machine startup.

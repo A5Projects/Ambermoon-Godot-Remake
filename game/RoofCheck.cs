@@ -7,7 +7,7 @@ public partial class RouteCheck
 {
     private async Task CheckRoofs()
     {
-        if (!_game.InTown) await Tap(Key.F6);
+        if (!_game.InTown) { _game.ToggleTown(); await Frames(2); }
         var town = _game.Town!;
         if (!_game.RestoredArtwork) await Tap(Key.B);
         town.SetModels(true); // Same scenery as the matching pre-change captures.

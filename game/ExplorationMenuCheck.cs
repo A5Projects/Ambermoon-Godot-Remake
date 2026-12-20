@@ -105,7 +105,7 @@ public partial class RouteCheck
         await Capture("field-magic");
         g.ExecuteCommand("godmode 0");
         await Tap(Key.Escape); await Click("MenuResume");
-        await Tap(Key.F6); await Tap(Key.Escape);
+        g.ToggleTown(); await Frames(2); await Tap(Key.Escape);
         Check(g.Page=="explore-menu" && g.InTown,"Escape opens the same menu in first person");
         await Click("TabJournal"); await Tap(Key.Escape); await Click("MenuResume");
         Check(g.Page=="" && g.InTown,"Closing the menu returns to the same street");

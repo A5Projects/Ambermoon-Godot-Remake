@@ -41,6 +41,184 @@ public partial class RouteCheck
         CombatClick("Round");
         Check(b.LastBeats.Any(e=>e.Actor==egil && e.Kind==CombatOrderKind.Attack),"The next OK executes the standing attack without another target click");
         await Tap(Key.Enter);
+        await Frames(2);
+
+        // Item #15: Verify rolling combat log accumulates beats & round headers across rounds and remains visible during planning.
+        Check(g.CombatLogLines.Count>=4 &&
+            g.CombatLogLines.Any(l=>l.Contains(GameText.F($"Round {1}"),StringComparison.Ordinal)) &&
+            g.CombatLogLines.Any(l=>l.Contains(GameText.F($"Round {2}"),StringComparison.Ordinal)) &&
+            g.FindChildren("CombatLogScroll","",true,false).OfType<ScrollContainer>().Any(c=>c.IsVisibleInTree()) &&
+            g.FindChildren("CombatLogLatest","",true,false).OfType<Control>().Any(c=>c.IsVisibleInTree()),
+            "Rolling combat log accumulates round headers and action beats across rounds and stays scrollable during planning");
+        await Capture("combat-rolling-log");
+
+        // Item #5: Verify original 2D combat sprite archive (fx.bin), multi-target spell aiming highlights,
+        // authentic 2D spell overlay animation on panorama, and 14-frame 2D monster death flame animation.
+        var deathSheet=CombatViewArt.Fx("DeathAnimation");
+        var iceSheet=CombatViewArt.Fx("IceBlock");
+        var windSheet=CombatViewArt.Fx("Whirlwind");
+        var stoneSheet=CombatViewArt.Fx("LargeStone");
+        Check(deathSheet is {Frames:14,Width:48,Height:59} && iceSheet is {Frames:2,Width:16,Height:32} &&
+              windSheet is {Frames:4,Width:32,Height:64} && stoneSheet is {Frames:1,Width:32,Height:16} &&
+              CombatViewArt.Fx("FireBall") is {Frames:8} && CombatViewArt.Fx("BigFlame") is {Frames:8} &&
+              CombatViewArt.Fx("Lightning") is {Frames:1} && CombatViewArt.Fx("SpellBlock") is {Frames:4} &&
+              CombatViewArt.Fx("HealingStar") is {Frames:3},
+            "Original 2D combat spell and death flame sprite sheets load cleanly from fx.bin");
+        Check(Expedition.ResolveSpellSpriteKey(119,false)=="IceBlock" &&
+              Expedition.ResolveSpellSpriteKey(110,false)=="Whirlwind" &&
+              Expedition.ResolveSpellSpriteKey(106,false)=="LargeStone" &&
+              Expedition.ResolveSpellSpriteKey(114,false)=="FireBall" &&
+              Expedition.ResolveSpellSpriteKey(114,true)=="SpellBlock" &&
+              Expedition.ResolveSpellSpriteKey(94,false)=="IconPoison" &&
+              Expedition.ResolveSpellSpriteKey(8,false)=="HealingStar",
+            "Battle spells map faithfully to their original 2D combat graphics");
+
+        // Teach Nelvin Icestorm (119, EnemyRow) and Earthquake (108, AllEnemies) with maxed UseMagic & SP on a fresh Reg encounter.
+        g.Journal.Vitals.Reward(10,"Spells","Add",29,1,false);
+        g.Journal.Vitals.Reward(10,"Spells","Add",18,1,false);
+        g.Journal.Vitals.Reward(10,"Skill","Fill",9,0,false);
+        g.Journal.Vitals.Reward(10,"MaxSpellPoints","Increase",0,200,false);
+        g.Journal.Vitals.Rest(10,100);
+        g.AbandonCombat();
+        var fxBattle=new CombatBattle(g.Journal,30,CombatDifficulty.Story,19);
+        g.OpenCombat(fxBattle,_=>{});
+        await Frames(3);
+        var nelvin=fxBattle.Units.Single(u=>!u.Enemy && u.Id==10);
+        Check(nelvin.Spells.Any(s=>s.Id==119) && nelvin.Spells.Any(s=>s.Id==108),
+            "Nelvin has Icestorm (EnemyRow) and Earthquake (AllEnemies) ready for multi-target aiming and 2D FX checks");
+
+        // Aim Earthquake (AllEnemies): hovering ANY cell on the entire 6x5 grid (even empty cell Tile29) highlights ALL living enemies,
+        // and clicking Tile29 immediately confirms the AllEnemies order without requiring clicking a specific monster.
+        CombatClick("Fighter10"); CombatClick("OrderCast"); CombatClick("Spell108");
+        await Frames(1);
+        var liveEnemies=fxBattle.Units.Where(u=>u.Enemy && u.Alive).ToArray();
+        var emptyCornerTile=g.FindChildren("Tile29","Button",true,false).OfType<Button>().Single();
+        emptyCornerTile.EmitSignal(Control.SignalName.MouseEntered);
+        await Frames(1);
+        var allHighlighted=Enumerable.Range(0,30)
+            .Where(c=>g.FindChildren("Tile"+c,"Button",true,false).OfType<Button>().Single().GetMeta("aim_highlighted").AsBool())
+            .ToHashSet();
+        Check(liveEnemies.Length==4 && allHighlighted.SetEquals(liveEnemies.Select(u=>u.Cell)),
+            "All-enemies spell aiming highlights every living enemy cell simultaneously even when hovering an empty corner cell");
+        await Capture("combat-aim-all");
+        CombatClick("Tile29");
+        Check(nelvin.Order is {Kind:CombatOrderKind.Cast,SpellId:108} && nelvin.OrderedTarget==null,
+            "Clicking anywhere on the 6x5 grid (empty Tile29) immediately confirms an AllEnemies spell");
+
+        // Aim Icestorm (EnemyRow): hovering ANY cell in a target row highlights all 6 cells of that row;
+        // clicking an empty row stays in aim mode, and clicking an empty cell in Row 2 immediately queues the row spell.
+        var rowTarget=liveEnemies.Last();
+        int targetRow=rowTarget.Cell/6;
+        int hoverCell=Enumerable.Range(targetRow*6,6).FirstOrDefault(c=>fxBattle.At(c)==null,rowTarget.Cell);
+        CombatClick("Fighter10"); CombatClick("OrderCast"); CombatClick("Spell119");
+        await Frames(1);
+        CombatClick("Tile24"); // Empty party row has no enemies — must stay in aim mode without error!
+        Check(nelvin.Order is {Kind:CombatOrderKind.Cast,SpellId:108},
+            "Clicking a row with no enemies while aiming EnemyRow stays cleanly in aim mode");
+        var rowTile=g.FindChildren("Tile"+hoverCell,"Button",true,false).OfType<Button>().Single();
+        rowTile.EmitSignal(Control.SignalName.MouseEntered);
+        await Frames(1);
+        var rowHighlighted=Enumerable.Range(0,30)
+            .Where(c=>g.FindChildren("Tile"+c,"Button",true,false).OfType<Button>().Single().GetMeta("aim_highlighted").AsBool())
+            .ToHashSet();
+        var expectedRow=Enumerable.Range(targetRow*6,6).ToHashSet();
+        Check(rowHighlighted.SetEquals(expectedRow),
+            "Row spell aiming highlights the entire 6-cell target row on hover");
+        await Capture("combat-aim-row");
+
+        // Clicking even an empty cell in the highlighted row queues the row spell cleanly without pinning a single monster.
+        CombatClick("Tile"+hoverCell);
+        Check(nelvin.Order is {Kind:CombatOrderKind.Cast,SpellId:119} && nelvin.Order.TargetCell/6==targetRow && nelvin.OrderedTarget==null,
+            "Clicking an empty cell in a highlighted row queues the row spell on that entire row");
+
+        // Prepare deterministic double kill on Row 2 (2 front-row Orcs) to verify BOTH targets are hit AND both trigger 2D FX / death flame!
+        var rowEnemies=fxBattle.Units.Where(u=>u.Enemy && u.Alive && u.Cell/6==targetRow).ToArray();
+        Check(rowEnemies.Length==2,"Row 2 contains two living Orcs for multi-target Icestorm verification");
+        foreach (var enemyInRow in rowEnemies) enemyInRow.Hp=1;
+        CombatClick("Round");
+        int fxWait=0;
+        while (g.Page=="combat" && g.LastBeatSpellSpriteKey!="IceBlock" && fxWait++<360) await Frames(1);
+        var spellFxNode=g.FindChildren("CombatPanoramaSpellFx","",true,false).OfType<Control>().FirstOrDefault(c=>c.IsVisibleInTree());
+        Check(g.LastBeatPlayedSpellFx && g.LastBeatSpellSpriteKey=="IceBlock" &&
+            g.FindChildren("CombatGridSpellFx","",true,false).OfType<Control>().Any(c=>c.IsVisibleInTree()) &&
+            spellFxNode!=null,
+            "Manual combat magic plays authentic 2D Icestorm (IceBlock) overlay on panorama and grid");
+        await Frames(8);
+        await Capture("combat-spell-2d");
+
+        int deathWait=0;
+        while (g.Page=="combat" && !g.LastBeatPlayedDeathFx && deathWait++<360) await Frames(1);
+        var deathFxNode=g.FindChildren("CombatPanoramaDeathFx","",true,false).OfType<Control>().FirstOrDefault(c=>c.IsVisibleInTree());
+        Check(g.LastBeatPlayedDeathFx && deathFxNode!=null,
+            "Slaying a monster in manual combat plays the 14-frame 2D death flame animation on the panorama");
+        await Frames(8);
+        await Capture("combat-death-flame");
+        await Tap(Key.Enter);
+        await Frames(2);
+        Check(rowEnemies.All(e=>!e.Alive) &&
+            fxBattle.LastBeats.Count(bt=>bt.Actor==nelvin && bt.SpellId==119 && bt.Hit)==2 &&
+            fxBattle.LastBeats.Count(bt=>bt.IsDeath && bt.Actor is {Enemy:true})==2,
+            "Icestorm aimed at empty row cell damaged and slew ALL enemies in Row 2 (not just one)");
+
+        // Execute Earthquake (AllEnemies) by clicking empty cell Tile29 and verify it hits ALL remaining enemies across multiple rows!
+        var remainingBefore=fxBattle.Units.Where(u=>u.Enemy && u.Alive).ToArray();
+        if (fxBattle.Outcome==CombatOutcome.Ongoing && nelvin.Alive && remainingBefore.Length>=2)
+        {
+            var hpBefore=remainingBefore.ToDictionary(u=>u,u=>u.Hp);
+            CombatClick("Fighter10"); CombatClick("OrderCast"); CombatClick("Spell108"); CombatClick("Tile29");
+            Check(nelvin.Order is {Kind:CombatOrderKind.Cast,SpellId:108},"Nelvin queues Earthquake by clicking empty Tile29");
+            CombatClick("Round");
+            int qWait=0;
+            while (g.Page=="combat" && g.LastBeatSpellSpriteKey!="Landslide" && qWait++<360) await Frames(1);
+            await Frames(5);
+            await Tap(Key.Enter);
+            await Frames(2);
+            Check(remainingBefore.All(e=>e.Hp<hpBefore[e]) &&
+                fxBattle.LastBeats.Count(bt=>bt.Actor==nelvin && bt.SpellId==108 && bt.Hit)==remainingBefore.Length,
+                "Earthquake clicked on empty grid cell hits ALL remaining living enemies across multiple rows");
+        }
+
+        // Also keep Rockfall single-target check + combat-magic-fx capture.
+        if (fxBattle.Outcome==CombatOutcome.Ongoing && nelvin.Alive && fxBattle.Units.Any(u=>u.Enemy && u.Alive))
+        {
+            var spellTarget=fxBattle.Units.First(u=>u.Enemy && u.Alive);
+            CombatClick("Fighter10"); CombatClick("OrderCast"); CombatClick("Spell106"); CombatClick("Tile"+spellTarget.Cell);
+            Check(nelvin.Order is {Kind:CombatOrderKind.Cast,SpellId:106},"Nelvin queues Rockfall for manual combat magic animation check");
+            CombatClick("Round");
+            int castWait=0;
+            while (g.Page=="combat" && !g.LastBeatPlayedSpellFx && castWait++<180) await Frames(1);
+            Check(g.LastBeatPlayedSpellFx &&
+                g.FindChildren("CombatGridSpellFx","",true,false).OfType<Control>().Any(c=>c.IsVisibleInTree()) &&
+                g.FindChildren("CombatPanoramaSpellFx","",true,false).OfType<Control>().Any(c=>c.IsVisibleInTree()),
+                "Manual Rockfall plays 2D falling-stone spell animation overlays on panorama and grid");
+            await Frames(5);
+            await Capture("combat-magic-fx");
+            await Tap(Key.Enter);
+            await Frames(2);
+        }
+
+        // Verify Auto-Battle skips BOTH spell animations AND monster death flame animations.
+        if (fxBattle.Outcome==CombatOutcome.Ongoing && nelvin.Alive && fxBattle.Units.Any(u=>u.Enemy && u.Alive))
+        {
+            var autoTarget=fxBattle.Units.First(u=>u.Enemy && u.Alive);
+            autoTarget.Hp=1;
+            fxBattle.SetOrder(nelvin,CombatOrderKind.Cast,autoTarget.Cell,106);
+            g.ToggleAutoBattle();
+            bool sawAutoSpellBeat=false, sawFxDuringAuto=false;
+            for (int f=0;f<45 && g.AutoBattleActive;f++)
+            {
+                if (g.LastBeatPlayedSpellFx || g.LastBeatPlayedDeathFx ||
+                    g.FindChildren("CombatGridSpellFx","",true,false).OfType<Control>().Any() ||
+                    g.FindChildren("CombatPanoramaDeathFx","",true,false).OfType<Control>().Any())
+                    sawFxDuringAuto=true;
+                if (fxBattle.LastBeats.Any(beat=>beat.Kind==CombatOrderKind.Cast)) sawAutoSpellBeat=true;
+                await Frames(1);
+            }
+            g.StopAutoBattle();
+            await Tap(Key.Enter);
+            Check(!sawFxDuringAuto && sawAutoSpellBeat,"Auto-Battle executed the queued cast and kill without playing spell or death flame FX");
+        }
+
         async Task Compare(int mapId,int group,int slot,Vector2I cell,int hour,string name)
         {
             g.AbandonCombat();
@@ -49,6 +227,7 @@ public partial class RouteCheck
             var scene=BattleScenery.For(mapId,cell,hour*12,actor);
             var fight=new CombatBattle(g.Journal,group,g.CurrentDifficulty,19);
             g.OpenCombat(fight,_=>{},scene);
+            Check(g.CombatLogLines.Count==0,"Starting a new battle resets the rolling combat log cleanly");
             if (!g.RestoredArtwork) await Tap(Key.B);
             await Frames(3); await Capture(name+"-redrawn");
             await Tap(Key.B); await Capture(name+"-original");

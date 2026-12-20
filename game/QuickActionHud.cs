@@ -383,7 +383,7 @@ public partial class Expedition
         _quickAvailable[(int)QuickSlot.Quicksave] = true;
         _quickAvailable[(int)QuickSlot.Rest]      = true;
         _quickAvailable[(int)QuickSlot.Mounts]    = transport;
-        _quickAvailable[(int)QuickSlot.Map]       = FirstPerson;
+        _quickAvailable[(int)QuickSlot.Map]       = FirstPerson || HasOverworldWorldMap();
         _quickAvailable[(int)QuickSlot.Formation] = true;
 
         for (int i = 0; i < 9; i++)

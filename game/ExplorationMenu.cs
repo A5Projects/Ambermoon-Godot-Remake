@@ -180,8 +180,8 @@ public partial class Expedition
             [
                 ("Console", "ActionConsole", OpenConsole, true, "Open developer console (F11)"),
                 ("Teleport", "ActionTeleport", OpenAtlas, true, "Open teleport atlas (Ctrl+M)"),
-                ("Town · F6", "DevTown", () => Act(ToggleTown), true, null),
-                ("Landmark · F4", "DevLandmark", () => Act(VisitNextView), InTown, null)
+                ("Town", "DevTown", () => Act(ToggleTown), true, null),
+                ("Landmark", "DevLandmark", () => Act(VisitNextView), InTown, null)
             ];
 
             int dBtnW = (innerRightW - colGap) / 2;

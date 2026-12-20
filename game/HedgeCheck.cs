@@ -8,7 +8,7 @@ public partial class RouteCheck
     private async Task CheckHedges()
     {
         SetLightingHour(12); // The colour-key check measures against the turquoise noon sky.
-        if (!_game.InTown) await Tap(Key.F6);
+        if (!_game.InTown) { _game.ToggleTown(); await Frames(2); }
         var town = _game.Town!;
         _game.SetProcess(false);
         try

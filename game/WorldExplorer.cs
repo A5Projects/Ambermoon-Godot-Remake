@@ -25,6 +25,7 @@ public partial class WorldExplorer : Node
         _room?.Light(state);
     }
     internal bool Is3D=>_place?.Is3D ?? false;
+    internal bool IsSurface=>_place?.Surface ?? false;
     internal Vector2 MapPoint(Vector2 viewPoint)=>_room!.MapPoint(viewPoint);
     internal float Pitch {get; private set;}
     internal float Heading {get; private set;}

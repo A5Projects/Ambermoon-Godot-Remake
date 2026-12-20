@@ -204,6 +204,61 @@ public partial class RouteCheck
             q.Spoils.At(259,legacyCell)==null && q.Spoils.At(259,keyCell)!=null,
             "Legacy untimed spoils despawn 24h after grace stamp while Important quest items never despawn");
         q.Spoils.Restore(null);
+
+        // Regression (Item #3): Intelligence Potion (226) raises Nelvin (67/70 INT) up to his 70 cap, then refuses without wasting it
+        q.Party.Join(10);
+        var nelvinBefore=q.Vitals.Development(10);
+        Check(nelvinBefore.Attributes[1]==67 && nelvinBefore.MaxAttributes[1]==70,
+            "Nelvin starts at 67/70 Intelligence (Half-Elf cap 70)");
+        Check(pack.TryGiveItem(226,2,out _),"Add two Intelligence Potions to the hero's pack");
+        int intPotSlot=Array.FindIndex(pack.Bag,s=>s.Id==226);
+        string firstDrink=q.Vitals.UseInventoryItem(pack,false,intPotSlot,10,q);
+        int nelvinAfterFirst=q.Vitals.Development(10).Attributes[1];
+        Check(firstDrink.Contains("gained +",StringComparison.OrdinalIgnoreCase) && nelvinAfterFirst>67 && nelvinAfterFirst<=70 && pack.CountItem(226)==1,
+            "Intelligence Potion raises Nelvin's Intelligence when below his 70 cap");
+        if (nelvinAfterFirst<70) q.Vitals.Reward(10,"Attribute","Increase",1,70-nelvinAfterFirst,false);
+        intPotSlot=Array.FindIndex(pack.Bag,s=>s.Id==226);
+        string cappedDrink=q.Vitals.UseInventoryItem(pack,false,intPotSlot,10,q);
+        Check(cappedDrink.Contains("would gain nothing",StringComparison.OrdinalIgnoreCase) && pack.CountItem(226)==1,
+            "At 70/70 cap, Intelligence Potion refuses cleanly without wasting the potion");
+
+        // Regression (Item #9): Runes render as authentic Ambermoon runes unless ANY party member carries Rune-Table (145)
+        Check(RuneText.Font!=null && ThemeDB.FallbackFont.Fallbacks.Contains(RuneText.Font),
+            "Authentic Ambermoon rune fallback font is built from glyphs.png and attached to ThemeDB.FallbackFont");
+        Check(!q.HasRuneAlphabet,"Party starts without the Rune-Table (145)");
+        await Face(263,new(6,20));
+        await Tap(Key.Space);
+        var signLabel=g.FindChildren("*","Label",true,false).OfType<Label>().First(l=>l.IsVisibleInTree() && l.Text.Contains("motto of our family",StringComparison.OrdinalIgnoreCase));
+        Check(g.Page=="map-story" && RuneText.ContainsRunes(signLabel.Text) &&
+            !signLabel.Text.Contains("Knowledge is power",StringComparison.OrdinalIgnoreCase),
+            "Without Rune-Table, Map 263 sign renders its ~RUN1~ span as runes while keeping normal prose readable");
+        await Capture("spannenberg-runes-locked");
+        await Tap(Key.Enter);
+        string banditNoteRunic=q.FormatText(Items.Get(274).ReadText!);
+        string galaStatueRunic=q.FormatText(WorldAtlas.Map(285).GetText(15));
+        Check(RuneText.ContainsRunes(banditNoteRunic) && !banditNoteRunic.Contains("Left, right",StringComparison.OrdinalIgnoreCase) &&
+            RuneText.ContainsRunes(galaStatueRunic) && !galaStatueRunic.Contains('$'),
+            "Without Rune-Table, item ReadText and spaced rune statues render as runes with $ hard-spaces decoded");
+
+        Check(pack.TryGiveItem(145,1,out _),"Acquire Rune-Table (145) and hand it to companion Egil");
+        pack.GiveTo(q.Vitals.InventoryFor(8),false,Array.FindIndex(pack.Bag,s=>s.Id==145));
+        Check(q.HasRuneAlphabet && !pack.HasItem(145),"Rune-Table works party-wide when carried by any companion");
+        await Tap(Key.Space);
+        var signReadable=g.FindChildren("*","Label",true,false).OfType<Label>().First(l=>l.IsVisibleInTree() && l.Text.Contains("motto of our family",StringComparison.OrdinalIgnoreCase));
+        Check(g.Page=="map-story" && !RuneText.ContainsRunes(signReadable.Text) &&
+            signReadable.Text.Contains("Knowledge is power",StringComparison.OrdinalIgnoreCase),
+            "With Rune-Table in any party member's inventory, the same sign displays readable text");
+        await Capture("spannenberg-runes-decoded");
+        await Tap(Key.Enter);
+        string banditNoteReadable=q.FormatText(Items.Get(274).ReadText!);
+        Check(!RuneText.ContainsRunes(banditNoteReadable) && banditNoteReadable.Contains("Left, right, centre, right",StringComparison.OrdinalIgnoreCase),
+            "With Rune-Table carried party-wide, runic notes display readable text");
+        q.RemovePartyItems(145,1);
+        Check(!q.HasRuneAlphabet && RuneText.ContainsRunes(q.FormatText(WorldAtlas.Map(263).GetText(5))),
+            "Removing the Rune-Table restores runic display immediately");
+
+        // Regression (#175 Item #3): NPC exchanges (Sandire Monster Eye, GiveItem, gold rewards) target selected companion
+        await CheckActiveMemberNpcExchange();
     }
 
     async Task LightCarriedTorch()

@@ -96,7 +96,7 @@ try {
         Copy-Item -Recurse -Force -LiteralPath (Join-Path $PSScriptRoot 'notices') -Destination $releaseDir
 
         $releaseReadme = @"
-AMBERMOON GODOT REMAKE v0.2.0 (Beta) — Godot 4.7.2 .NET / Advanced 1.33 Campaign
+AMBERMOON GODOT REMAKE v0.3.0 (Beta) — Godot 4.7.2 .NET / Advanced 1.33 Campaign
 ================================================================================
 https://github.com/A5Projects/Ambermoon-Godot-Remake
 
@@ -125,7 +125,8 @@ or continue / load an existing journey.
 
 KEY CONTROLS (all remappable in Esc -> Settings -> Keybindings)
 ---------------------------------------------------------------
-  WASD / Arrows      Walk / strafe (hold left mouse in 2D to steer)
+  WASD / Arrows      Walk / strafe (hold left mouse in 2D to steer seamlessly
+                     across overworld map borders)
   Mouse / Q & E      Look / turn in first person
   Shift / CapsLock   Sprint / toggle sprint
   Space / Enter      Interact, talk, open chest/door, or confirm
@@ -133,22 +134,25 @@ KEY CONTROLS (all remappable in Esc -> Settings -> Keybindings)
   X (hold) / C       Free mouse cursor in first-person views
   Tab / Middle Mouse Centered action wheel (radial quick menu)
   H / Num 1-9        Toggle / use bottom-right 9-block quick action HUD
-  I / F8             Inventory & character sheet / Party & formation
+  I / F8             Inventory & character sheet (with Sort stack combiner and
+                     double-click to Use/Equip) / Party & formation
   Alt+1 - Alt+6      Open party member 1-6 inventory directly
   Right-click - / +  Jump straight to Min (1) or Max in Trade / Chest / Drop /
                      Gold & Ration quantity pickers
   J (or F7)          Quest journal
-  M / G              Local automap (3D towns & dungeons) / Fast travel points
-  R / 5              Camp (magic & spell scrolls always available) / Wait hours
+  M / G              Local automap in 3D towns & dungeons, or painted Lyramion
+                     World Map on the overworld (when carried) / Fast travel
+  R / 5              Camp (magic, scrolls, portrait status icons, and item
+                     transfers always available) / Wait hours
   T                  Board or dismount transport
   F5 / Ctrl+S        Quicksave (dedicated top-pinned Quicksave slot)
   F9                 Quickload (works in exploration, combat, and Game Over)
-  U                  Toggle Auto-Battle in combat
+  U                  Toggle Auto-Battle in combat (skips 2D spell/death FX)
   F10 / Esc          Party menu, Save/Load, Settings, or Close
   F12                Save screenshot to screenshots/
 
-GRAPHICS & PERFORMANCE SWITCHES
--------------------------------
+GRAPHICS, COMBAT & GAMEPLAY OPTIONS
+-----------------------------------
   B                  Toggle Redrawn HD artwork vs Classic artwork in place
   P                  Switch Classic mode between Classic 2x and Original pixels
   V                  Toggle 3D scenery sprites between New 2D and Classic 2D
@@ -156,6 +160,12 @@ GRAPHICS & PERFORMANCE SWITCHES
   Settings -> Display -> Dungeon GI:
                      High (SDFGI) enables dynamic dungeon bounce lighting (default);
                      Standard uses lighter clustered firelight for mid-range GPUs.
+  Settings -> Gameplay -> Combat speed:
+                     Choose Slow / Normal / Fast / Very fast manual combat pacing
+                     (with original 1993 2D spell & monster death flame animations).
+  Settings -> Gameplay -> Difficulty:
+                     Story mode guarantees 100% spell-scroll learning (Original &
+                     Hard preserve authentic Read Magic success rates).
   Settings -> Gameplay -> Autosave:
                      Configure automatic exploration saves (Off / 10 / 20 / 30 min;
                      default 10 min).
@@ -164,11 +174,11 @@ DEVELOPER TOOLS & CONSOLE (OPT-IN)
 ----------------------------------
 Developer tools are OFF by default for a clean playthrough. Enable them anytime
 in Esc -> Settings -> Gameplay -> Developer tools (or launch with -- --dev) to
-unlock the Escape-menu Dev panel and hotkeys:
-  F11                Exploration / battle console (help, notired, noencounters,
-                     heal, cure, gold, food, light, clairvoyance, explore, etc.)
+unlock the Escape-menu Dev panel (including Town / Landmark shortcuts) and keys:
+  F11                Two-column clickable Exploration / Battle console with live
+                     active indicators (godmode, notired, noencounters, noclip,
+                     fly, heal, cure, gold, food, light, clairvoyance, explore...)
   Ctrl+M             Teleport atlas (all 479 maps)
-  F6 / F4            Spannenberg shortcut / city landmark camera tour
 
 PORTABLE SAVES & AMBERMOON.NET COMPATIBILITY
 --------------------------------------------

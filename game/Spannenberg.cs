@@ -117,6 +117,7 @@ public partial class Spannenberg : Node3D
     {
         var original=WorldAtlas.Map(263);
         var current=state.Apply(original);
+        _people.RefreshVisibility(current);
         if (ReferenceEquals(_storyMap??original,current)) return;
         var former=_storyMap??original;
         _storyMap=current;

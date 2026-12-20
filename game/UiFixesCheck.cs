@@ -168,6 +168,20 @@ public partial class RouteCheck
             GetViewport().PushInput(new InputEventMouseButton { Position = f10Pt, GlobalPosition = f10Pt, ButtonIndex = MouseButton.Right, Pressed = down }, true);
         await Frames(3);
         Check(g.Page == "inventory", "Right-clicking a combat portrait on the left rail opens that fighter's Combat Inventory.");
+        // Item #1 (Wave 2): Dragging an item from Combat Inventory onto another living party member's portrait transfers & syncs BOTH combatants!
+        var combatBag11 = Visible<InventoryCell>("Bag11"); // Nelvin's SP Potion x2
+        var combatPortrait8 = Visible<PartyPortraitButton>("PartyPortrait8");
+        int egilSpPotBefore = q.MemberItemCount(8, 216);
+        Check(combatBag11.CanDrag && combatPortrait8._CanDropData(Vector2.Zero, "Bag11"),
+            "Combat Inventory accepts dragging an item onto another living party member's portrait.");
+        combatPortrait8._DropData(Vector2.Zero, "Bag11");
+        await Frames(2);
+        var egilCombatUnit = battle.Units.Single(u => !u.Enemy && u.Id == 8);
+        var nelvinCombatUnit = battle.Units.Single(u => !u.Enemy && u.Id == 10);
+        Check(q.MemberItemCount(8, 216) == egilSpPotBefore + 2 && q.Vitals.ReadSlots(10)[11].Empty
+            && egilCombatUnit.Bag.Any(s => s.Id == 216 && s.Amount >= 2)
+            && nelvinCombatUnit.Bag[11].Empty,
+            "Combat Inventory drag-and-drop transfers the item to Egil and immediately syncs both combatants.");
         await ClickControl(Visible<Button>("Bag10")); // Healing Potion II
         var cUseBtn = Visible<Button>("UseItem");
         Check(!cUseBtn.Disabled && cUseBtn.Text == GameText.T("Use"), "Healing Potion shows active Use button inside Combat Inventory.");
@@ -1256,5 +1270,400 @@ public partial class RouteCheck
         }
         await Tap(Key.Escape);
         await Frames(2);
+
+        // 25. Verify Automap Ladders -> Exit (#6), Camp Drag-to-Portrait & Right-Click Inventory Return (#10),
+        //     Upfront Rest Cooldown Check (#11), and Inventory Double-Click Usable Items (#12)!
+        async Task DoubleClickControl(Control target)
+        {
+            var pt = target.GetGlobalRect().GetCenter();
+            GetViewport().PushInput(new InputEventMouseMotion { Position = pt, GlobalPosition = pt }, true);
+            for (int click = 0; click < 2; click++)
+            {
+                foreach (bool down in new[] { true, false })
+                    GetViewport().PushInput(new InputEventMouseButton
+                    {
+                        Position = pt, GlobalPosition = pt,
+                        ButtonIndex = MouseButton.Left, DoubleClick = down && click == 1, Pressed = down
+                    }, true);
+            }
+            await Frames(3);
+        }
+
+        // #6: Automap ladders in Old Cave Level 1 (Map 260) show Exit icon (not Teleport sparkle / Special)
+        Check(g.GoTo(260, new(7, 3), 0), "Enter Old Cave Level 1 for automap ladder icon check.");
+        g.ExecuteCommand("explore");
+        await Tap(Key.M);
+        await Frames(3);
+        var caveMapCanvas = Visible<AutomapCanvas>("AutomapCanvas");
+        Check(caveMapCanvas.MarkerAt(7, 2) == "Exit" && caveMapCanvas.MarkerAt(26, 2) == "Exit" && caveMapCanvas.MarkerAt(27, 6) == "Exit",
+            $"Old Cave Level 1 ladders render Exit symbol ({caveMapCanvas.MarkerAt(7, 2)}/{caveMapCanvas.MarkerAt(26, 2)}/{caveMapCanvas.MarkerAt(27, 6)}).");
+        await SnapWindow("ui-automap-oldcave-ladders");
+        await Tap(Key.Escape);
+        await Frames(2);
+
+        // #11: Resting Menu upfront rest-cooldown check (on valid campable wilderness Map 139 right after resting!)
+        Check(g.GoTo(139, new(33, 41), 0), "Enter campable wilderness road for upfront rest-cooldown & Camp transfer checks.");
+        q.Party.LastSleep = q.Party.Elapsed; // Just rested -> < 8 hours elapsed!
+        await Tap(Key.R);
+        await Frames(3);
+        var cooldownSleep = Visible<Button>("CampSleep");
+        var cooldownStatus = Visible<Label>("CampStatusText");
+        Check(g.Page == "camp" && cooldownSleep.Disabled
+            && !Visible<Button>("CampMagic").Disabled && !Visible<Button>("CampReadScroll").Disabled
+            && cooldownStatus.Text.Contains(GameText.T("Resting now would have no effect.")),
+            $"Too-soon camp disables Sleep immediately upfront with inline message ('{cooldownStatus.Text}').");
+        await SnapWindow("ui-camp-cooldown");
+
+        // #10a: Drag Spell Scroll from Thalion's Camp backpack directly onto Nelvin's portrait on the left rail!
+        g.SelectMember(1);
+        int scrollItemId = Items.All.First(i => i.Type == "SpellScroll").Id;
+        pack.Bag[0] = new InventorySlot(scrollItemId, 2, 1, 0);
+        pack.SaveMemberItems();
+        await ClickControl(Visible<Button>("PartyPortrait1"));
+        await Frames(2);
+        var campSlot0 = Visible<InventoryCell>("CampSlot0");
+        var nelvinPortrait = Visible<PartyPortraitButton>("PartyPortrait10");
+        int nelvinScrollsBefore = q.MemberItemCount(10, scrollItemId);
+        Check(campSlot0.CanDrag && nelvinPortrait._CanDropData(Vector2.Zero, "CampSlot0"),
+            "Camp backpack slot CampSlot0 is draggable onto Nelvin's portrait on the left rail.");
+        nelvinPortrait._DropData(Vector2.Zero, "CampSlot0");
+        await Frames(2);
+        Check(pack.Bag[0].Empty && q.MemberItemCount(10, scrollItemId) == nelvinScrollsBefore + 2,
+            "Dropping CampSlot0 onto Nelvin's portrait transfers the 2 spell scrolls cleanly inside Camp.");
+
+        // #10b: Right-click portrait in Camp opens full Inventory, and Escape returns cleanly to Camp!
+        await RightClickControl(Visible<Button>("PartyPortrait10"));
+        Check(g.Page == "inventory" && g.SelectedMemberId == 10,
+            "Right-clicking Nelvin's portrait in Camp opens Nelvin's full Inventory screen.");
+        await Tap(Key.Escape);
+        await Frames(2);
+        Check(g.Page == "camp", "Pressing Escape from Camp-opened Inventory returns cleanly to Camp.");
+        // Also verify CampInventory 3x3 icon tile opens Inventory and Escape returns cleanly to Camp
+        await ClickControl(Visible<Button>("CampInventory"));
+        Check(g.Page == "inventory", "Clicking CampInventory tile opens Inventory from Camp.");
+        await Tap(Key.Escape);
+        await Frames(2);
+        Check(g.Page == "camp", "Pressing Escape from CampInventory returns cleanly to Camp.");
+        await Tap(Key.Escape);
+        await Frames(2);
+        Check(g.Page == "", "Closing Camp returns cleanly to exploration.");
+
+        // #12: Inventory double-click usable item = Use (Healing Potion, Torch, Spell Scroll) while equippable gear still Equips!
+        q.ClearActiveBuffs();
+        q.Vitals.Reward(8, "HitPoints", "Decrease", 0, 6, false);
+        int egilHpBeforeDbl = q.Vitals.Current(8).Hp;
+        pack.Bag[0] = new InventorySlot(212, 2, 1, 0); // Healing Potion II
+        pack.Bag[1] = new InventorySlot(130, 2, 1, 0); // Torch
+        pack.Bag[2] = new InventorySlot(scrollItemId, 1, 1, 0); // Spell Scroll
+        // Also give Thalion a ring with charges (or wearable helmet/armor) to verify equippable gear still Equips on double-click!
+        int equipId = Items.All.First(i => i.EquipmentSlot == "Head" && (i.Classes & (1 << (int)CombatItemClass.Adventurer)) != 0).Id;
+        pack.Worn[1] = default;
+        pack.Bag[3] = new InventorySlot(equipId, 1, 1, 0);
+        pack.SaveMemberItems();
+        await TapAlt(Key.Key1);
+        Check(g.Page == "inventory" && g.SelectedMemberId == 1, "Open Thalion's inventory for double-click Usable vs Equippable check.");
+        // Double-click Healing Potion -> opens target chooser -> click Egil's portrait -> heals Egil!
+        await DoubleClickControl(Visible<Button>("Bag0"));
+        Check(g.FindChildren("TargetMember8", "", true, false).OfType<Control>().Any(c => c.IsVisibleInTree()),
+            "Double-clicking a Healing Potion opens the target-member chooser directly.");
+        await ClickControl(Visible<Button>("PartyPortrait8"));
+        Check(q.Vitals.Current(8).Hp > egilHpBeforeDbl && pack.Bag[0].Amount == 1,
+            "Double-clicking Healing Potion and selecting Egil heals Egil and consumes 1 potion.");
+        // Double-click Torch -> lights torch directly without replacing equipped weapon!
+        int wornRightBefore = pack.Worn[3].Id;
+        await DoubleClickControl(Visible<Button>("Bag1"));
+        Check(q.BuffLevel(0) > 0 && pack.Bag[1].Amount == 1 && pack.Worn[3].Id == wornRightBefore,
+            "Double-clicking a Torch lights it directly and keeps right-hand weapon equipped.");
+        // Double-click Spell Scroll -> opens Learn target chooser (cancel with Escape without leaving Inventory!)
+        await DoubleClickControl(Visible<Button>("Bag2"));
+        Check(g.FindChildren("TargetMember10", "", true, false).OfType<Control>().Any(c => c.IsVisibleInTree()),
+            "Double-clicking a Spell Scroll opens the Learn chooser directly.");
+        await Tap(Key.Escape);
+        await Frames(2);
+        Check(g.Page == "inventory", "Escape cancels Learn chooser while staying in Inventory.");
+        // Double-click Equippable headgear -> equips into Worn[1] cleanly!
+        await DoubleClickControl(Visible<Button>("Bag3"));
+        Check(pack.Worn[1].Id == equipId && pack.Bag[3].Empty,
+            "Double-clicking equippable gear still equips it into its gear slot cleanly.");
+        await Tap(Key.Escape);
+        await Frames(2);
+        q.ClearActiveBuffs();
+
+        // 26. Verify Instant "Full / No Room" Portrait Drag Marker (#2) and Inventory Sort / Stack Button (#5)!
+        int ammoId = Items.All.First(i => i.Type == "Ammunition" && i.Stackable).Id;
+        int keyItemId = Items.All.First(i => i.Type == "Key").Id;
+        var egilInvFull = q.Vitals.InventoryFor(8);
+        var savedEgilBag = egilInvFull.Bag.ToArray();
+        // Fill all 24 slots of Egil's pack: slot 0 = partial stack of 10 arrows, slots 1..23 = non-stackable daggers (lightweight!)
+        int lightFillerId = Items.All.First(i => !i.Stackable && i.Weight <= 50 && i.Type == "Key").Id;
+        for (int i = 1; i < egilInvFull.Bag.Length; i++) egilInvFull.Bag[i] = new InventorySlot(lightFillerId, 1, 1, 0);
+        egilInvFull.Bag[0] = new InventorySlot(ammoId, 10, 1, 0);
+        egilInvFull.SaveMemberItems();
+
+        // Give Thalion unsorted fragmented backpack with split arrows, broken arrows, split potions, dagger, key
+        Array.Clear(pack.Bag);
+        pack.Bag[0] = new InventorySlot(182, 1, 1, 0);      // Non-stackable dagger (Egil has NO room -> FULL!)
+        pack.Bag[1] = new InventorySlot(ammoId, 15, 1, 0);  // Stackable 15 arrows (merges into Egil's 10 -> NOT FULL!)
+        pack.Bag[3] = new InventorySlot(keyItemId, 1, 1, 0);
+        pack.Bag[6] = new InventorySlot(ammoId, 60, 1, 0);
+        pack.Bag[10] = new InventorySlot(212, 3, 1, 0);     // Healing Potion II x3
+        pack.Bag[13] = new InventorySlot(ammoId, 50, 1, 0); // Total intact arrows = 15+60+50 = 125 -> 99 + 26
+        pack.Bag[15] = new InventorySlot(ammoId, 4, 3, 0);  // Broken arrows (Flags=3) -> stays separate
+        pack.Bag[18] = new InventorySlot(212, 4, 1, 0);     // Healing Potion II x4 -> merges to 7
+        pack.SaveMemberItems();
+
+        await TapAlt(Key.Key1);
+        Check(g.Page == "inventory" && g.SelectedMemberId == 1, "Open Thalion's inventory for portrait drag-marker & Sort tests.");
+
+        // Helper driving a real Godot pointer drag (mouse down + motion > threshold) so Godot sets gui_is_dragging=true
+        // and calls _GetDragData / SetDragPreview / NotificationDragEnd with zero synthetic errors!
+        async Task<Vector2> StartMouseDrag(Control cell)
+        {
+            var start = cell.GetGlobalRect().GetCenter();
+            var moved = start + new Vector2(18, 8);
+            GetViewport().PushInput(new InputEventMouseMotion { Position = start, GlobalPosition = start }, true);
+            GetViewport().PushInput(new InputEventMouseButton { Position = start, GlobalPosition = start, ButtonIndex = MouseButton.Left, Pressed = true }, true);
+            await Frames(1);
+            GetViewport().PushInput(new InputEventMouseMotion { Position = moved, GlobalPosition = moved, Relative = moved - start, ButtonMask = MouseButtonMask.Left }, true);
+            await Frames(2);
+            return moved;
+        }
+        async Task EndMouseDrag(Vector2 pos)
+        {
+            GetViewport().PushInput(new InputEventMouseButton { Position = pos, GlobalPosition = pos, ButtonIndex = MouseButton.Left, Pressed = false }, true);
+            await Frames(2);
+        }
+
+        bool DragOverlayVisible(int memberId) =>
+            g.FindChildren("DragBlockOverlay" + memberId, "", true, false).OfType<Control>().Any(c => c.Visible);
+        string DragOverlayText(int memberId) =>
+            g.FindChildren("DragBlockLabel" + memberId, "", true, false).OfType<Label>().Single().Text;
+
+        // #2a: Start dragging non-stackable Bag0 (dagger) -> Egil (full 24/24) shows FULL/VOLL, Thalion (source) & Nelvin (room) stay clear!
+        var bag0Cell = Visible<InventoryCell>("Bag0");
+        var dragPos0 = await StartMouseDrag(bag0Cell);
+        Check(DragOverlayVisible(8) && DragOverlayText(8) == GameText.T("FULL") && !DragOverlayVisible(1) && !DragOverlayVisible(10),
+            $"Dragging dagger marks full Egil ('{DragOverlayText(8)}') while keeping source Thalion and open Nelvin clear.");
+        await SnapWindow("ui-drag-full-portrait");
+
+        // End drag by releasing over neutral header space -> real Godot NotificationDragEnd clears markers immediately!
+        await EndMouseDrag(new Vector2(g.Size.X * 0.5f, 4f));
+        Check(!DragOverlayVisible(8) && !DragOverlayVisible(1) && !DragOverlayVisible(10),
+            "Ending drag clears all portrait blocked markers immediately.");
+
+        // #2b: Start dragging stackable Bag1 (15 arrows) -> Egil's 24/24 pack has 10 matching arrows so 10+15=25 fits -> NOT marked FULL!
+        var bag1Cell = Visible<InventoryCell>("Bag1");
+        var dragPos1 = await StartMouseDrag(bag1Cell);
+        Check(!DragOverlayVisible(8) && !DragOverlayVisible(1) && !DragOverlayVisible(10),
+            "Dragging stackable arrows does NOT falsely mark full Egil when his partial arrow stack has room.");
+        await EndMouseDrag(new Vector2(g.Size.X * 0.5f, 4f));
+        _ = (dragPos0, dragPos1);
+
+        // #5: Click Sort / Sortieren button -> merges split stacks up to 99, keeps broken stack separate, sorts & compacts cleanly!
+        var wornBefore = pack.Worn.ToArray();
+        await ClickControl(Visible<Button>("SortPack"));
+        await Frames(2);
+        var sortedIntactArrows = pack.Bag.Where(s => s.Id == ammoId && s.Flags == 1).ToArray();
+        var sortedBrokenArrows = pack.Bag.Where(s => s.Id == ammoId && s.Flags == 3).ToArray();
+        var sortedPotions = pack.Bag.Where(s => s.Id == 212).ToArray();
+        Check(pack.Worn.SequenceEqual(wornBefore)
+            && sortedIntactArrows.Length == 2 && sortedIntactArrows[0].Amount == 99 && sortedIntactArrows[1].Amount == 26
+            && sortedBrokenArrows.Length == 1 && sortedBrokenArrows[0].Amount == 4
+            && sortedPotions.Length == 1 && sortedPotions[0].Amount == 7
+            && pack.Bag[0].Id == 182 && pack.Bag[1].Id == ammoId
+            && pack.Bag.Take(6).All(s => !s.Empty) && pack.Bag.Skip(6).All(s => s.Empty),
+            "Inventory Sort merges split arrow (99+26) & potion (7) stacks, keeps broken arrows separate, compacts gaps, and preserves worn gear.");
+        await SnapWindow("ui-inventory-sorted");
+        await Tap(Key.Escape);
+        await Frames(2);
+
+        // #2c: Verify Camp drag marker clears cleanly when Escape closes Camp mid-drag!
+        await Tap(Key.R);
+        await Frames(2);
+        var campDrag0 = Visible<InventoryCell>("CampSlot0"); // Dagger
+        var campDragPos = await StartMouseDrag(campDrag0);
+        var campOverlay8 = g.FindChildren("DragBlockOverlay8", "", true, false).OfType<Control>().Single();
+        Check(campOverlay8.Visible, "Dragging dagger inside Camp marks full Egil on the left rail.");
+        await Tap(Key.Escape);
+        await EndMouseDrag(campDragPos);
+        Check(g.Page == "" && g.FindChildren("DragBlockOverlay8", "", true, false).OfType<Control>().All(c => !c.Visible),
+            "Closing Camp clears all portrait drag markers with zero stuck badges.");
+
+        // Restore Egil's original bag
+        for (int i = 0; i < savedEgilBag.Length; i++) egilInvFull.Bag[i] = savedEgilBag[i];
+        egilInvFull.SaveMemberItems();
+        g.RefreshParty();
+
+        // 27. Top-bar HUD indicators: Active Light (left of compass + duration bar) & Monster Eye (right of compass, closed vs open alert).
+        var compassHud = g.GetNode<BearingStrip>("ExplorationInstruments/Compass");
+        var lightHud = g.GetNode<ActiveLightIndicator>("ExplorationInstruments/ActiveLightHud");
+        var eyeHud = g.GetNode<MonsterEyeIndicator>("ExplorationInstruments/MonsterEyeHud");
+        var placeHud = g.GetNode<Label>("ExplorationInstruments/PlaceName");
+        var clockHud = g.GetNode<Label>("ExplorationInstruments/Clock");
+
+        // Ensure Compass & Clock are active, Light & Monster Eye start off
+        var baseTravel = q.Travel.Capture();
+        q.Travel.Restore(baseTravel with { ActiveItems = baseTravel.ActiveItems.Where(id => id != 386).ToArray() });
+        q.Travel.ActivateSpecial(132);
+        q.Travel.ActivateSpecial(137);
+        q.ClearActiveBuffs();
+        Check(g.GoTo(263, new(15, 28), 0), "Enter Spannenberg to verify calm top-bar Light & Monster Eye HUD.");
+        await Frames(2);
+        Check(!lightHud.Visible && !eyeHud.Visible,
+            "Active Light and Monster Eye HUD indicators stay hidden when inactive.");
+
+        // Activate Torch (Lv 1, 30 slots) -> appears left of compass with full duration bar & localized tooltip
+        q.ActivateLightSpell(32);
+        await Frames(2);
+        var lightRect = lightHud.GetGlobalRect();
+        var compassRect = compassHud.GetGlobalRect();
+        var placeRect = placeHud.GetGlobalRect();
+        Check(lightHud.Visible && lightHud.LightLevel == 1 && lightHud.FillRatio > 0.95f
+            && lightRect.End.X < compassRect.Position.X && lightRect.Position.X > placeRect.End.X
+            && lightHud.TooltipText.Contains(GameText.German ? "Licht (Stufe 1)" : "Light (Lv 1)"),
+            $"Torch Lv 1 indicator appears left of compass without overlap (ratio={lightHud.FillRatio:F2}, tip='{lightHud.TooltipText}').");
+
+        // Advance half the Torch duration -> remaining-duration bar visibly drains
+        q.Party.Elapsed += 15 * 8;
+        await Frames(2);
+        Check(lightHud.Visible && lightHud.FillRatio > 0.40f && lightHud.FillRatio < 0.60f,
+            $"Active Light duration bar drains smoothly as game time elapses (ratio={lightHud.FillRatio:F2}).");
+
+        // Activate Monster Eye special item (386) -> appears right of compass in closed calm state on safe Spannenberg street
+        Check(q.Travel.ActivateSpecial(386), "Activate Monster Eye special item (386).");
+        q.ActivateLightSpell(34); // Light II (Lv 2, 120 slots) for bright calm screenshot
+        await Frames(2);
+        var eyeRect = eyeHud.GetGlobalRect();
+        var clockRect = clockHud.GetGlobalRect();
+        Check(eyeHud.Visible && !eyeHud.Alert && lightHud.LightLevel == 2 && lightHud.FillRatio > 0.95f
+            && eyeRect.Position.X > compassRect.End.X && eyeRect.End.X < clockRect.Position.X
+            && eyeHud.TooltipText == GameText.T("Monster Eye · No monsters see you"),
+            $"Monster Eye appears closed right of compass without overlapping clock (tip='{eyeHud.TooltipText}').");
+        await SnapWindow("ui-hud-light-eye-calm");
+
+        // Stand in Grandfather's Cellar (Map 259) in line of sight of live patrol slot 2 -> Monster Eye opens wide in alert state!
+        var cellarPatrol = q.Events.Apply(WorldAtlas.Map(259)).ActiveActors.Single(a => a.Slot == 2);
+        Check(g.GoTo(259, new(cellarPatrol.X - 1, Math.Max(1, cellarPatrol.Y - 2)), 2),
+            "Enter Grandfather's Cellar in line of sight of live patrol slot 2.");
+        await Frames(3);
+        Check(g.MonsterWatching && eyeHud.Visible && eyeHud.Alert
+            && eyeHud.TooltipText == GameText.T("Monster Eye · A monster sees you!"),
+            $"Monster Eye switches to open alert glow when a live monster watches the party (tip='{eyeHud.TooltipText}').");
+        await SnapWindow("ui-hud-light-eye-alert");
+
+        // Verify 2D overworld top-bar alignment (with compass and when compass is hidden)
+        Check(g.GoTo(156, new(36, 36), 0), "Enter Lyramion 2D overworld to verify indicator alignment.");
+        await Frames(2);
+        Check(lightHud.Visible && eyeHud.Visible && !eyeHud.Alert,
+            "On 2D overworld with no watching monsters, Active Light stays on and Monster Eye returns to closed calm state.");
+        await SnapWindow("ui-hud-overworld-indicators");
+
+        var savedTravel = q.Travel.Capture();
+        q.Travel.Restore(savedTravel with { ActiveItems = savedTravel.ActiveItems.Where(id => id != 132).ToArray() });
+        await Frames(2);
+        var noCompLight = lightHud.GetGlobalRect();
+        var noCompEye = eyeHud.GetGlobalRect();
+        float topCenter = g.Size.X * 0.5f;
+        Check(!compassHud.Visible && lightHud.Visible && eyeHud.Visible
+            && noCompLight.End.X < topCenter && noCompEye.Position.X > topCenter
+            && noCompLight.Position.X > placeHud.GetGlobalRect().End.X
+            && noCompEye.End.X < clockHud.GetGlobalRect().Position.X,
+            "When Compass is inactive, Active Light and Monster Eye cluster cleanly around center without overlapping place name or clock.");
+        q.Travel.Restore(savedTravel);
+
+        // Verify clearing light buff hides Active Light indicator while leaving Monster Eye visible
+        q.ClearActiveBuffs();
+        await Frames(2);
+        Check(!lightHud.Visible && eyeHud.Visible,
+            "Expiring light hides the Active Light HUD indicator cleanly while Monster Eye stays visible.");
+
+        // 28. Status effect icons remain visible, unoccluded, and tooltip-ready alongside portraits inside Camp & Dusk Stone overlays,
+        // plus QuickSlotMap enables on Lyramion 2D overworld when carrying the World Map (item 160)!
+        Check(g.GoTo(156, new(36, 36), 0), "Verify QuickSlotMap on Lyramion 2D overworld with and without World Map item 160.");
+        await Frames(2);
+        var quickMapBtn = Visible<Button>("QuickSlotMap");
+        var quickMapIcon = quickMapBtn.GetChildren().OfType<TextureRect>().First();
+        bool hadWorldMap = q.HasPartyItem(Expedition.WorldMapItemId);
+        if (!hadWorldMap)
+        {
+            Check(!g.HasOverworldWorldMap() && quickMapIcon.Modulate.A < 0.7f,
+                "Without Map of Lyramion, QuickSlotMap stays dimmed on the 2D overworld.");
+            var egilMapInv = q.Vitals.InventoryFor(8);
+            Check(egilMapInv.TryGiveItem(Expedition.WorldMapItemId, 1, out _), "Give Map of Lyramion (160) to Egil.");
+            egilMapInv.SaveMemberItems();
+        }
+        await Frames(20); // Wait past QuickActionHud availability refresh interval
+        Check(g.HasOverworldWorldMap() && quickMapIcon.Modulate.A > 0.9f,
+            "With Map of Lyramion in a companion's pack, QuickSlotMap highlights as available on the 2D overworld.");
+        await ClickControl(quickMapBtn);
+        await Frames(2);
+        Check(g.Page == "automap" && g.FindChild("WorldMapCanvas", true, false) is Control wmCanvas && wmCanvas.IsVisibleInTree(),
+            "Clicking QuickSlotMap on Lyramion 2D overworld opens the painted World Map viewer.");
+        await Tap(Key.Escape);
+        await Frames(2);
+
+        Check(g.GoTo(263, new(15, 28), 0), "Return to Spannenberg for Camp & overlay status icon visibility check.");
+        var savedVitals = q.Vitals.Capture();
+        q.Vitals.Reward(1, "Conditions", "Add", 9, 1, false);   // Poisoned (1 << 9)
+        q.Vitals.Reward(8, "Conditions", "Add", 9, 1, false);   // Poisoned (1 << 9)
+        q.Vitals.Reward(8, "Conditions", "Add", 11, 1, false);  // Diseased (1 << 11)
+        q.Vitals.Reward(10, "Conditions", "Add", 9, 1, false);  // Poisoned (1 << 9)
+        q.Vitals.Reward(10, "Conditions", "Add", 13, 1, false); // DeadCorpse (1 << 13, HP = 0)
+        g.RefreshParty();
+        await Frames(2);
+
+        // Open Camp (R) and select dead+poisoned Nelvin (just like user's Gruft von Newlake RAST screen)
+        await Tap(Key.R);
+        await Frames(2);
+        Check(g.Page == "camp", "Open Camp menu with poisoned, diseased, and dead party members.");
+        await ClickControl(Visible<Button>("PartyPortrait10"));
+        await Frames(2);
+
+        var stoneVeil = Visible<Control>("StoneStage").GetParent<Control>();
+        var statusesNode = (Control)g.FindChild("PartyStatuses", false, false);
+        var portrait1Rect = Visible<Control>("PartyPortrait1").GetGlobalRect();
+        Check(statusesNode.IsVisibleInTree() && statusesNode.GetIndex() > stoneVeil.GetIndex(),
+            $"PartyStatuses is visible above StoneVeil inside Camp (statusesIdx={statusesNode.GetIndex()} > veilIdx={stoneVeil.GetIndex()}).");
+        foreach (string badgeName in new[] { "Status_1_poison", "Status_8_poison", "Status_8_disease", "Status_10_dead", "Status_10_poison" })
+        {
+            var b = statusesNode.FindChild(badgeName, true, false) as Control;
+            Check(b != null && b.IsVisibleInTree() && !string.IsNullOrEmpty(b.TooltipText),
+                $"Status badge {badgeName} is visible in Camp with tooltip ('{b?.TooltipText}').");
+            var br = b!.GetGlobalRect();
+            Check(br.Position.X >= portrait1Rect.End.X && br.End.X <= Expedition.PartyOverlayMargin + 10f,
+                $"Status badge {badgeName} sits cleanly in the portrait-to-panel channel (x={br.Position.X:F0}..{br.End.X:F0}, cardEnd={portrait1Rect.End.X:F0}, panelStart={Expedition.PartyOverlayMargin + 10}).");
+        }
+        await SnapWindow("ui-camp-status-icons");
+
+        // Switch from Camp into Inventory (via CampInventory button) -> status icons stay visible & unoccluded!
+        await ClickControl(Visible<Button>("CampInventory"));
+        await Frames(2);
+        var invVeil = Visible<Control>("StoneStage").GetParent<Control>();
+        Check(g.Page == "inventory" && statusesNode.IsVisibleInTree()
+            && statusesNode.GetIndex() > invVeil.GetIndex()
+            && statusesNode.FindChild("Status_10_dead", true, false) is Control invDead && invDead.IsVisibleInTree()
+            && statusesNode.FindChild("Status_1_poison", true, false) is Control invPois && invPois.IsVisibleInTree(),
+            "Status badges remain visible and unoccluded inside Inventory overlay.");
+        await SnapWindow("ui-inventory-status-icons");
+
+        // Close back to Exploration and verify Escape party menu (with StoneMenuTabs Q button) also keeps badges clear!
+        await Tap(Key.Escape); // Inventory -> Camp
+        await Frames(1);
+        await Tap(Key.Escape); // Camp -> Exploration
+        await Frames(1);
+        await Tap(Key.Escape); // Exploration -> Party Menu (with StoneMenuTabs)
+        await Frames(2);
+        var tabPrev = Visible<Button>("TabPrev");
+        var topBadge = (Control)statusesNode.FindChild("Status_1_poison", true, false)!;
+        Check(g.Page == "explore-menu" && topBadge.IsVisibleInTree()
+            && topBadge.GetGlobalRect().End.X <= tabPrev.GetGlobalRect().Position.X,
+            $"Top status badge stays clear of Menu tab bar Q button (badgeEnd={topBadge.GetGlobalRect().End.X:F0} <= tabPrevX={tabPrev.GetGlobalRect().Position.X:F0}).");
+        await Tap(Key.Escape);
+        await Frames(1);
+
+        // Restore party vitals cleanly
+        q.Vitals.Restore(savedVitals);
+        g.SelectMember(1);
+        g.RefreshParty();
     }
 }

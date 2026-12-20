@@ -20,6 +20,8 @@ internal partial class WorldLabyrinth : Node3D
     readonly Dictionary<int,WorldDrawing> _drawings;
     readonly Dictionary<int,WorldGroup> _groups;
     readonly HashSet<Vector2I> _landingCells;
+    readonly HashSet<Vector2I> _hollowServiceDoors=[];
+    internal bool IsHollowServiceDoor(Vector2I cell)=>_hollowServiceDoors.Contains(cell);
     readonly List<(Sprite3D Sprite,WorldDrawing Drawing,float Width,float Height,int Phase)> _sprites=[];
     readonly List<(Vector2 Center,float Radius)> _obstacles=[];
     readonly Dictionary<(string Path,bool Cutout,bool Ceiling),SurfaceTool> _batches=[];
@@ -78,6 +80,7 @@ internal partial class WorldLabyrinth : Node3D
             int i=_map.Index(cell);
             if (_map.Kind[i]==1) AddGroup(cell,_map.Element[i],true);
             if (Wall(cell) is not {} wall || wall.Texture==null) continue;
+            if (DetectHollowServiceDoor(cell,wall)) _hollowServiceDoors.Add(cell);
             // A passable internal door or transparent archway/web is one plane down the middle of the
             // opening. Rendering both opposite tile edges makes a double-face "airlock" gap.
             if ((wall.AutomapType is "DoorOpen" or "Door" || wall.Transparent) && (wall.AllowedCollisionClasses&1)!=0)
@@ -164,6 +167,7 @@ internal partial class WorldLabyrinth : Node3D
             _sky.SetShaderParameter("ridge_painted",GD.Load<Texture2D>($"res://art/world/sky/horizon{world}_hd.png"));
             _sky.SetShaderParameter("panorama",GD.Load<Texture2D>("res://art/town/redrawn/summer-sky.png"));
             _sky.SetShaderParameter("bands",WorldAtlas.Texture($"sky/{_map.Id}.png",false));
+            _sky.SetShaderParameter("ground_color",WorldAtlas.Colour(_lab.FloorColor,new Color("#6e6b58")));
             _lighting.BackgroundMode=Godot.Environment.BGMode.Sky;
             _lighting.Sky=new Sky{SkyMaterial=_sky};
             _skyFill=new DirectionalLight3D {
@@ -184,6 +188,37 @@ internal partial class WorldLabyrinth : Node3D
         _sceneLight=new SceneLighting(_eye,_lighting,_sun,_place.Environment,painted:true,mapName:_place.EnglishName,skyFill:_skyFill,mapId:_map.Id);
     }
 
+    bool DetectHollowServiceDoor(Vector2I p,WorldWall wall)
+    {
+        if (wall.Transparent || (wall.AllowedCollisionClasses&1)==0) return false;
+        int entry=_map.Event[_map.Index(p)];
+        if (entry<=0) return false;
+        // Hollow-shell exterior doors have walkable street/floor on one side and map border '#'
+        // (hollow building interior void) on the opposite side — never an open walkthrough room.
+        bool Border(Vector2I q)=>!_map.Contains(q) || _map.Kind[_map.Index(q)]==3;
+        bool Street(Vector2I q)=>_map.Contains(q) && _map.Kind[_map.Index(q)] is 0 or 1;
+        bool backedByVoid=(Street(p+Vector2I.Up) && Border(p+Vector2I.Down))
+            || (Street(p+Vector2I.Down) && Border(p+Vector2I.Up))
+            || (Street(p+Vector2I.Left) && Border(p+Vector2I.Right))
+            || (Street(p+Vector2I.Right) && Border(p+Vector2I.Left));
+        if (!backedByVoid) return false;
+        var mapEntry=_map.EventEntries.FirstOrDefault(e=>e.Index==entry);
+        if (mapEntry==null || (uint)mapEntry.EventIndex>=_map.Events.Length) return false;
+        var seen=new HashSet<int>();
+        var queue=new Queue<int>();
+        queue.Enqueue(mapEntry.EventIndex);
+        while (queue.Count>0)
+        {
+            int ei=queue.Dequeue();
+            if (!seen.Add(ei) || (uint)ei>=_map.Events.Length) continue;
+            var ev=_map.Events[ei];
+            if (ev.Type is "EnterPlace" or "Condition") return true;
+            if (ev.Next is int n) queue.Enqueue(n);
+            if (ev.FalseEventIndex is int f) queue.Enqueue(f);
+        }
+        return false;
+    }
+
     WorldWall? Wall(Vector2I p)=>_map.Contains(p) && _map.Kind[_map.Index(p)]==2 ?
         _walls.GetValueOrDefault(_map.Element[_map.Index(p)]) : null;
     bool Passable(Vector2I p)=>_map.Contains(p) && _map.Kind[_map.Index(p)]!=3 && (Wall(p) is not {} w || (w.AllowedCollisionClasses&1)!=0);
@@ -197,7 +232,8 @@ internal partial class WorldLabyrinth : Node3D
         {
             var p=new Vector2I(x,z);
             if (_cellarDoors.TryGetValue(p,out var door) && door.HitsJamb(feet,radius)) return false;
-            if (_map.Kind[_map.Index(p)]!=3 && (Wall(p) is not {} w || (w.AllowedCollisionClasses&1)!=0)) continue;
+            bool solid=_map.Kind[_map.Index(p)]==3 || _hollowServiceDoors.Contains(p) || (Wall(p) is {} w && (w.AllowedCollisionClasses&1)==0);
+            if (!solid) continue;
             if (feet.DistanceSquaredTo(feet.Clamp(p,(Vector2)(p+Vector2I.One)))<radius*radius) return false;
         }
         foreach (var (center,r) in _obstacles)
@@ -222,17 +258,19 @@ internal partial class WorldLabyrinth : Node3D
         t.SetColor(new Color(ao,ao,ao,1f)); t.SetNormal(normal); t.SetUV(uv); t.AddVertex(a);
     }
     static void Quad(SurfaceTool t,Vector3 a,Vector3 b,Vector3 c,Vector3 d,Vector3 normal,Vector2 max,float aoTop=1f,float aoBot=1f)
+        => QuadUv(t,a,b,c,d,normal,Vector2.Zero,max,aoTop,aoBot);
+    static void QuadUv(SurfaceTool t,Vector3 a,Vector3 b,Vector3 c,Vector3 d,Vector3 normal,Vector2 min,Vector2 max,float aoTop=1f,float aoBot=1f)
     {
         bool flip=(b-a).Cross(c-a).Dot(normal)>0;
         if (flip)
         {
-            Vertex(t,a,Vector2.Zero,normal,aoTop); Vertex(t,c,max,normal,aoBot); Vertex(t,b,new(max.X,0),normal,aoTop);
-            Vertex(t,a,Vector2.Zero,normal,aoTop); Vertex(t,d,new(0,max.Y),normal,aoBot); Vertex(t,c,max,normal,aoBot);
+            Vertex(t,a,min,normal,aoTop); Vertex(t,c,max,normal,aoBot); Vertex(t,b,new(max.X,min.Y),normal,aoTop);
+            Vertex(t,a,min,normal,aoTop); Vertex(t,d,new(min.X,max.Y),normal,aoBot); Vertex(t,c,max,normal,aoBot);
         }
         else
         {
-            Vertex(t,a,Vector2.Zero,normal,aoTop); Vertex(t,b,new(max.X,0),normal,aoTop); Vertex(t,c,max,normal,aoBot);
-            Vertex(t,a,Vector2.Zero,normal,aoTop); Vertex(t,c,max,normal,aoBot); Vertex(t,d,new(0,max.Y),normal,aoBot);
+            Vertex(t,a,min,normal,aoTop); Vertex(t,b,new(max.X,min.Y),normal,aoTop); Vertex(t,c,max,normal,aoBot);
+            Vertex(t,a,min,normal,aoTop); Vertex(t,c,max,normal,aoBot); Vertex(t,d,new(min.X,max.Y),normal,aoBot);
         }
     }
     void Face(SurfaceTool t,Vector2I p,Vector2I d,float offset)
@@ -246,10 +284,15 @@ internal partial class WorldLabyrinth : Node3D
     void Plane(bool ceiling)
     {
         float y=ceiling ? Height:0;
+        // Extend outdoor town ground beyond the map borders (matching Ambermoon.net's
+        // extended ground plane) so open town gates (Burnville, Newlake, Gemstone Ruins,
+        // Illien) look out onto continuous road/countryside running to the horizon instead
+        // of dropping off a cliff right outside the archway.
+        float skirt=!ceiling && Outdoor ? 84f : 0f;
         string? path=ceiling ? _lab.CeilingTexture : _lab.FloorTexture;
         var t=Batch(path ?? (ceiling ? "@ceiling" : "@floor"),false,ceiling);
-        Quad(t,new(0,y,0),new(_map.Width,y,0),new(_map.Width,y,_map.Height),new(0,y,_map.Height),
-            ceiling ? Vector3.Down:Vector3.Up,new(_map.Width,_map.Height));
+        QuadUv(t,new(-skirt,y,-skirt),new(_map.Width+skirt,y,-skirt),new(_map.Width+skirt,y,_map.Height+skirt),new(-skirt,y,_map.Height+skirt),
+            ceiling ? Vector3.Down:Vector3.Up,new(-skirt,-skirt),new(_map.Width+skirt,_map.Height+skirt));
     }
     void AddGroup(Vector2I p,int index,bool solid)
     {

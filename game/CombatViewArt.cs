@@ -15,11 +15,16 @@ internal static class CombatViewArt
         FileAccess.GetFileAsString(CampaignEdition.Path(Art+"sprites.json")),new JsonSerializerOptions{PropertyNameCaseInsensitive=true})!.ToDictionary(m=>m.Id));
     internal static bool HasAnimation(Combatant unit,int animation)=>
         Sprites.Value.TryGetValue(unit.Id,out var sprite) && (uint)animation<sprite.Animations.Length && sprite.Animations[animation].Length!=0;
+    internal sealed record FxSheet(Texture2D Texture,int Frames,int Width,int Height);
+    sealed record FxMeta(int Frames,int Width,int Height);
     static readonly Dictionary<(int Id,bool Redrawn,int Palette),SpriteFrames> Sheets=new();
     static readonly Dictionary<(BattleScenery Scene,bool Redrawn),Texture2D> Backgrounds=new();
     static readonly Dictionary<string,byte[]> PaletteTables=new();
+    static readonly Dictionary<string,FxSheet> FxSheets=new();
+    static Dictionary<string,FxMeta>? _fxManifest;
     static ZipReader? _archive;
     static ZipReader? _advancedArchive;
+    static ZipReader? _fxArchive;
     static CombatViewArt() => CampaignEdition.Changed+=Release;
     static byte[] Read(string path)
     {
@@ -53,15 +58,50 @@ internal static class CombatViewArt
         Put(view,new TextureRect{Texture=texture,TextureFilter=CanvasItem.TextureFilterEnum.Nearest,
             MouseFilter=Control.MouseFilterEnum.Ignore,ExpandMode=TextureRect.ExpandModeEnum.IgnoreSize},0,0,960,285);
     }
+    internal static FxSheet? Fx(string key)
+    {
+        if (FxSheets.TryGetValue(key,out var cached)) return cached;
+        if (_fxArchive==null)
+        {
+            _fxArchive=new();
+            if (_fxArchive.Open(Art+"fx.bin")!=Error.Ok) { _fxArchive.Dispose(); _fxArchive=null; return null; }
+            string manifestJson=System.Text.Encoding.UTF8.GetString(_fxArchive.ReadFile("manifest.json"));
+            _fxManifest=JsonSerializer.Deserialize<Dictionary<string,FxMeta>>(manifestJson,new JsonSerializerOptions{PropertyNameCaseInsensitive=true});
+        }
+        if (_fxManifest==null || !_fxManifest.TryGetValue(key,out var meta)) return null;
+        string path=key+".png";
+        if (!_fxArchive.FileExists(path)) return null;
+        var sheet=new FxSheet(Decode(_fxArchive.ReadFile(path)),Math.Max(1,meta.Frames),meta.Width,meta.Height);
+        return FxSheets[key]=sheet;
+    }
+
+    internal static (Vector2 Ground,Vector2 Center,Vector2 Top,float RowScale) MonsterPanoramaAnchor(int cell,int monsterId)
+    {
+        int clamped=Math.Clamp(cell,0,23);
+        int row=clamped/6,col=clamped%6;
+        float distance=row switch {0=>.7f,1=>.8f,2=>1f,_=>1.25f};
+        int spacing=Mathf.RoundToInt(40*distance);
+        int x=160-(3-col)*spacing+spacing/2, y=row switch {0=>81,1=>88,2=>98,3=>111,_=>124};
+        float displayH=Sprites.Value.TryGetValue(monsterId,out var m) ? 3f*Mathf.RoundToInt(m.DisplayHeight*distance) : 132f*distance;
+        var ground=new Vector2(3f*x,3f*y);
+        var top=new Vector2(ground.X,Math.Clamp(ground.Y-displayH,12f,240f));
+        var center=new Vector2(ground.X,Math.Clamp(ground.Y-displayH*0.5f,30f,245f));
+        return (ground,center,top,distance);
+    }
+
     internal static void Release()
     {
         foreach (var sheet in Sheets.Values) sheet.Dispose();
         Sheets.Clear();
         foreach (var bg in Backgrounds.Values) bg.Dispose();
         Backgrounds.Clear();
+        foreach (var fx in FxSheets.Values) fx.Texture.Dispose();
+        FxSheets.Clear();
+        _fxManifest=null;
         PaletteTables.Clear();
         if (_advancedArchive!=null) { _advancedArchive.Close(); _advancedArchive.Dispose(); _advancedArchive=null; }
         if (_archive!=null) { _archive.Close(); _archive.Dispose(); _archive=null; }
+        if (_fxArchive!=null) { _fxArchive.Close(); _fxArchive.Dispose(); _fxArchive=null; }
     }
     internal static TextureRect Image(Control p,string file,int x,int y,int w,int h)=>
         Picture(p,file,x*3,y*3,w*3,h*3);
@@ -102,9 +142,9 @@ internal static class CombatViewArt
         return Sheets[(m.Id,redrawn,palette)]=frames;
     }
 
-    internal static void Monster(Control view,Combatant unit,int cell,bool redrawn,int palette,int animation)
+    internal static AnimatedSprite2D? Monster(Control view,Combatant unit,int cell,bool redrawn,int palette,int animation)
     {
-        if (!Sprites.Value.TryGetValue(unit.Id,out var m)) return;
+        if (!Sprites.Value.TryGetValue(unit.Id,out var m)) return null;
         int row=cell/6,col=cell%6;
         float distance=row switch {0=>.7f,1=>.8f,2=>1f,_=>1.25f};
         int spacing=Mathf.RoundToInt(40*distance);
@@ -120,6 +160,7 @@ internal static class CombatViewArt
         sprite.Play(key);
         if (animation==6) sprite.AnimationFinished+=()=>sprite.Play("0");
         if (animation==0) sprite.Frame=(cell*3)%frames.GetFrameCount(key);
+        return sprite;
     }
 
     internal static Button Hit(Control p,string name,string tip,int x,int y,int w,int h,Action action)

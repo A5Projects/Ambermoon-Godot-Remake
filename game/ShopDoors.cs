@@ -29,16 +29,47 @@ public partial class Expedition
             {
                 if (ShopAt(cell) is {} service) { EnterStore(service); return; }
                 var map=WorldAtlas.Map(MapId);
-                if (ObjectContact(map,cell) is not {} e || Journal.Travel.IgnoresEvents ||
-                    e.Type=="MapText" && (e.PopupTrigger&1)==0) return;
-                _awaitNeutral=MovingKeyHeld();
-                RunMovementStory(map,cell,e,-1-e.Index);
+                if (ObjectContact(map,cell) is {} objEv && !Journal.Travel.IgnoresEvents &&
+                    !(objEv.Type=="MapText" && (objEv.PopupTrigger&1)==0))
+                {
+                    _awaitNeutral=MovingKeyHeld();
+                    RunMovementStory(map,cell,objEv,-1-objEv.Index);
+                    return;
+                }
+                // Trigger hollow-shell exterior service/conditional town doors (e.g. Burnville's
+                // shops & burned houses) right from the outside street face before stepping in.
+                if (InWorld && !Journal.Travel.IgnoresEvents &&
+                    World!.GetChildren().OfType<WorldLabyrinth>().FirstOrDefault()?.IsHollowServiceDoor(cell)==true &&
+                    WorldAtlas.EventAt(MapId,cell,Journal.Events) is {} doorEv &&
+                    !(doorEv.Type=="MapText" && (doorEv.PopupTrigger&1)==0))
+                {
+                    _awaitNeutral=MovingKeyHeld();
+                    RunMovementStory(map,cell,doorEv,map.Event[map.Index(cell)]);
+                }
             }
             if (FirstPerson)
             {
                 float heading=InWorld ? World!.Heading : InTown ? Town!.Heading : Cellar.Heading;
                 var forward=new Vector2(Mathf.Sin(heading),-Mathf.Cos(heading));
                 var aim=(forward*walk.Y+new Vector2(-forward.Y,forward.X)*walk.X).Normalized();
+                // Trigger hollow-shell service/trader doors comfortably at the doorstep (~0.44 tiles
+                // outside the closed door) so closing the trader UI frames the full exterior door
+                // cleanly instead of pressing the camera nose-first into the wood planks.
+                var doorstep=(Vector2I)(feet+aim*(FirstPersonWalk.BodyRadius+.30f)).Floor();
+                if (doorstep!=tile)
+                {
+                    if (ShopAt(doorstep) is {} nearService) { EnterStore(nearService); return; }
+                    if (InWorld && !Journal.Travel.IgnoresEvents &&
+                        World!.GetChildren().OfType<WorldLabyrinth>().FirstOrDefault()?.IsHollowServiceDoor(doorstep)==true &&
+                        WorldAtlas.EventAt(MapId,doorstep,Journal.Events) is {} nearDoorEv &&
+                        !(nearDoorEv.Type=="MapText" && (nearDoorEv.PopupTrigger&1)==0))
+                    {
+                        var map=WorldAtlas.Map(MapId);
+                        _awaitNeutral=MovingKeyHeld();
+                        RunMovementStory(map,doorstep,nearDoorEv,map.Event[map.Index(doorstep)]);
+                        return;
+                    }
+                }
                 // A walled counter stops the player's body before its event tile.
                 var contact=(Vector2I)(feet+aim*(FirstPersonWalk.BodyRadius+.05f)).Floor();
                 if (contact==tile) return;

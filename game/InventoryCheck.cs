@@ -130,6 +130,37 @@ internal static class InventoryCheck
         var unchanged=reloaded.Bag.ToArray();
         await Click("Bag4",true);
         Check(reloaded.Bag.SequenceEqual(unchanged) && reloaded.Worn[3].Id==182,"Double-clicking a lockpick leaves it in the pack.");
+
+        // Sort / Stack regression check: merges split stackables up to 99, preserves broken/distinct-charge stacks,
+        // keeps immovable slots fixed, removes empty gaps, and never alters worn equipment.
+        var sortState=new InventoryState();
+        int arrowId=Items.All.First(i=>i.Type=="Ammunition" && i.Stackable).Id;
+        int weaponId=182;
+        int keyId=Items.All.First(i=>i.Type=="Key").Id;
+        int potionId=212;
+        sortState.Bag[2]=new(arrowId,60,1,0);
+        sortState.Bag[6]=new(keyId,1,1,0);
+        sortState.Bag[9]=new(arrowId,55,1,0);
+        sortState.Bag[11]=new(arrowId,5,3,0); // broken/distinct Flags -> MUST NOT merge with intact arrows!
+        sortState.Bag[14]=new(potionId,3,1,0);
+        sortState.Bag[17]=new(weaponId,1,1,0);
+        sortState.Bag[20]=new(arrowId,20,1,0);
+        sortState.Bag[22]=new(potionId,4,1,0);
+        sortState.Bag[5]=new(138,1,8,0); // Immovable slot at index 5 -> MUST remain at index 5!
+        var wornBeforeSort=sortState.Worn.ToArray();
+        Check(sortState.SortAndStack()=="Pack sorted.","SortAndStack compacts, merges, and sorts the backpack.");
+        Check(sortState.Worn.SequenceEqual(wornBeforeSort),"SortAndStack leaves equipped gear untouched.");
+        Check(sortState.Bag[5]==new InventorySlot(138,1,8,0),"SortAndStack keeps immovable items pinned in place.");
+        var intactArrows=sortState.Bag.Where(s=>s.Id==arrowId && s.Flags==1).ToArray();
+        var brokenArrows=sortState.Bag.Where(s=>s.Id==arrowId && s.Flags==3).ToArray();
+        var mergedPotions=sortState.Bag.Where(s=>s.Id==potionId).ToArray();
+        Check(intactArrows.Length==2 && intactArrows[0].Amount==99 && intactArrows[1].Amount==36
+            && brokenArrows.Length==1 && brokenArrows[0].Amount==5
+            && mergedPotions.Length==1 && mergedPotions[0].Amount==7,
+            "SortAndStack merges intact arrows (60+55+20 -> 99+36), keeps broken arrows separate, and merges potions (3+4 -> 7).");
+        Check(sortState.Bag[0].Id==weaponId && sortState.Bag[1].Id==arrowId,
+            "SortAndStack groups weapons before ammunition and removes leading empty gaps.");
+        Check(sortState.SortAndStack()=="Pack already sorted.","Second SortAndStack is an idempotent no-op.");
         host.QueueFree();
     }
 }
