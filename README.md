@@ -1,7 +1,7 @@
 # Ambermoon Godot Remake 0.3.1 (Beta)
 
 A faithful **Godot 4.7.2 (C# / Forward+ Vulkan)** remake of Thalion Software’s 1993 Amiga RPG classic **Ambermoon** — running the complete **Ambermoon.net Advanced 1.33** campaign in English and German with real-time lighting, all-new, OPTIONAL HD artwork, instant Classic/HD art switching in multiple combinations, modern Dusk Stone UI, and bidirectional **Ambermoon.net** save compatibility.
-
+Video overview (based on 0.2.0:  https://youtu.be/JyZKY2G84ds )
 > ### This is very much a BETA version, although feature complete. Feel free to report issues, bugs and ideas.
 
 > ### This is the next step from my previous, Ambermoon Immersive Edition — a modernized (first person controls, world view size) version based on Ambermoon.net.  Closer to the original game. That is not a beta version (issues still checked and addressed): https://github.com/A5Projects/Ambermoon.net/tree/main
