@@ -1,6 +1,4 @@
-# Ambermoon Godot Remake v0.3.1 (Beta)
-
-**v0.3.1 fixes scrambled tiles in 36 Advanced interiors when using Modern 2D graphics**, including Burnville’s *Haus der Künste* and *Taverne zum Kaktus*. The notes below cover both v0.3.0 and v0.3.1.
+# Ambermoon Godot Remake v0.4.0 (Beta)
 
 **Ambermoon Godot Remake** is a faithful Godot 4.7.2 (C# / Forward+ Vulkan) remake of Thalion Software’s 1993 Amiga RPG classic **Ambermoon**, running the complete **Ambermoon.net Advanced 1.33** campaign in English and German with real-time lighting, all-new optional HD artwork, instant Classic/HD art switching in multiple combinations, modern Dusk Stone UI, and bidirectional **Ambermoon.net** save compatibility.
 
@@ -11,54 +9,36 @@
 
 ---
 
-## What’s New Since `v0.2.0` (`v0.3.0` + `v0.3.1`)
+## What’s New Since `v0.3.1`
 
-### Combat Overhaul & Original 2D Spell Effects
-- **Authentic 1993 Amiga 2D Spell Animations & Monster Death Flame**: Bundled all 43 original 2D combat effect sprite sheets (mapped across all 95 Original + Advanced battle spells — including *IceBlock*, *Whirlwind*, *FireBall*, *BigFlame*, *LargeStone*, *Landslide*, *Lightning*, *Waterdrop*, *HolyBeam*, *HealingStar*, *SpellBlock*, and all curse icons) plus the iconic **14-frame fiery monster death animation** directly on the battlefield panorama in manual combat (automatically skipped during **Auto-Battle** for fast resolution).
-- **True Multi-Target Row & All-Enemy / All-Party Casting + Click-Anywhere Aiming**: Row spells (*Icestorm*, *Whirlwind*, etc.) now highlight all 6 cells of the target row and confirm when clicking **any cell in that row** (occupied or empty), resolving against **every living target in that row**; battlefield-wide spells (*Earthquake*, *AllFriends* heals/buffs) highlight all valid targets and confirm when clicking **anywhere on the tactical grid**, hitting every valid target cleanly.
-- **Configurable Combat Speed**: Added **Settings → Gameplay → Combat speed** (**`Slow` / `Normal` / `Fast` / `Very fast`**) to tune manual combat animation and turn pacing without affecting Auto-Battle speed.
-- **Scrollable Rolling Combat Log**: Replaced single-beat combat flashes with a scrollable multi-round combat log (with clear round dividers and subtle new-entry highlights) so you can inspect damage rolls, misses, resists, and spell outcomes across turns.
-- **Mixed Melee + Ranged Auto-Battle Advance**: Auto-Battle now advances melee fighters toward enemies even when ranged party members are already in firing range, preventing stalled mixed-party formations.
-- **Ranged Ammo Auto-Refill**: When an equipped arrow, bolt, or slingstone stack runs out mid-battle, the next matching stack from the fighter’s backpack automatically equips so ranged attackers keep firing smoothly.
-- **Combat Inventory Drag-and-Drop**: Drag items directly from a fighter’s right-click Combat Inventory onto any living party member’s portrait on the left rail, immediately syncing both combatants in battle.
-- **Story-Difficulty Guaranteed Spell-Scroll Learning**: On **Story** difficulty, learning spell scrolls from Inventory or Camp now succeeds 100% of the time (while **Original** and **Hard** difficulties preserve authentic Read Magic probability checks).
+### 3-Tier Difficulty Overhaul, Equipment Breakage & Progression
+- **Rebalanced 3-Tier Difficulty (`Story` / `Normal` / `Hard`) + Live Settings Summary**: Renamed `Original` display label to **`Normal`** (DE: **`Story` / `Normal` / `Schwer`**, 100% backwards-compatible with existing `settings.ini`) and added a live summary directly under **Settings → Gameplay → Combat difficulty** that updates immediately when cycling:
+  - **Enemy Strength**: **Story** keeps gentle Story damage/hit scaling; **Normal** uses authentic base enemy stats (`1.0×`); **Hard** boosts enemy damage (`+25%`) and enemy hit chance (`+10`).
+  - **Party Physical Miss Rates**: **Story** floors hit chance at `85%`; **Normal** cuts classic miss rate to `¼`; **Hard** cuts classic miss rate to `½`.
+  - **Canonical 40-Item Equipment Breakage + Repair Support**: Extracted all 40 canonical breakable weapons, shields, armor, and tools directly from Original 1.22 / Advanced 1.33 `Objects.amb` — scaled to **`0%`** (Story), **`¼`** classic (Normal), and **`½`** classic (Hard). Broken gear persists in `Worn` slots with zero stat bonuses until repaired, and **Repair Item** (`Spell 56`) now lists **`Equipped (broken):`** items directly alongside pack items.
+  - **Spell Casting & Scroll Learning**: Unified across combat spells, field spells, and spell scrolls — **`100%`** success on Story, **`½`** classic fail chance on Normal, and **classic** probability on Hard.
+  - **Difficulty-Scaled Carry Weight Limit**: **`2.0 kg/STR`** (Story), **`1.0 kg/STR`** (Normal), and **`0.5 kg/STR`** (Hard, `+999 g`), updating immediately when toggling difficulty while preserving the lighter item, gold, and food weights.
+- **Hero 2nd Attack at Level 16 & APR Progression Fix**: Fixed the Attacks-Per-Round formula (`1 + level / aprLevels`) so companions unlock additional attacks on schedule, granted the Hero a 2nd attack per round at **Level 16** across Original & Advanced campaigns, and added automatic APR synchronization when loading existing Level 16+ saves.
 
-### UI, HUD, Controls & Quality-of-Life
-- **Quick Party Selection (`1–6`), `T` Wait (1 hour) & `F` Transport (`v0.3.1`)**:
-  - Top-row number keys **`1`–`6`** now select party member 1–6 directly during exploration and portrait-rail menus (while **`Alt+1`–`Alt+6`** continues opening character Inventory directly and **`Num 1–9`** keeps triggering the 9-block quick HUD).
-  - Moved **`Wait (1 hour)`** default binding from `5` to **`T`** and moved **`Board / leave transport`** default binding from `T` to **`F`** (non-destructively migrating existing default keybind profiles without overwriting custom bindings).
-- **Settings → Controls Mouse-View Toggle (`v0.3.1`)**: Added a live **`First-person mouse`** toggle button (**`Mouse look (3D)`** ↔ **`Free cursor (click mode)`**) inside **Settings → Controls** synced with `C`, so players can switch straight back to 3D mouse look from the menu anytime.
-- **Closed Trader / Service Dialog Defaults to `Leave` (`v0.3.1`)**: Pressing `Enter` on a closed shop or service dialog now safely selects **`Leave`** instead of accidentally fast-forwarding time; **`Wait until opening`** remains an explicit clickable secondary button.
-- **Top-Bar Active Light & Monster Eye HUD**: Added Dusk Stone indicators flanking the top-bar compass (and neatly centered when the compass is inactive, never overlapping location name or clock):
-  - **Active Light** (left of compass): Sculpted torch/flame emblem scaling with Light Lv 1–3 plus a live remaining-duration bar and localized time-left tooltip.
-  - **Monster Eye** (right of compass): Visible whenever the Monster Eye special item (`386`) is active — calm closed eyelid when safe, wide-open glowing alert eye when a live monster watches the party.
-- **Status Effect Icons Visible in Camp (`RAST`) & All Overlays**: Party condition badges (Poisoned, Diseased, Petrified, Blind, Lamed, Dead, Overloaded, etc.) now remain crisp, tooltip-ready, and completely unoccluded alongside portraits inside Camp, Inventory, Trade, Field Magic, Combat, Automap, Journal, and Escape menus in both EN and DE.
-- **Painted 1993 Lyramion World Map on `M`**: Pressing **`M`** (or clicking the **Map** button in the 9-block HUD / Radial wheel) while exploring the Lyramion 2D overworld with the **Map of Lyramion** carried by any party member opens the full painted 1993 World Map (`3090×2368`, EN & DE calligraphy overlays) with smooth scroll-wheel zoom and drag panning (graphic-only, no "I’m here" pin).
-- **Instant Portrait Drag-Block Markers**: Dragging items in Inventory, Camp, or Chests immediately tags portraits that cannot accept the drop with clear localized **`FULL` / `HEAVY`** (`VOLL` / `SCHWER`) indicators (while allowing stackable items into matching partial stacks) and clears cleanly on drop or `Esc`.
-- **Inventory `Sort` (`Sortieren`) & Double-Click Use**: Added a one-click **`Sort`** button in Inventory that merges stackable items up to 99 (keeping broken stacks separate), sorts logically, and compacts backpack gaps; **double-clicking** usable items (potions, torches, spell scrolls) now triggers Use/Target/Learn directly while double-clicking gear equips it.
-- **Camp Transfers, Inventory Shortcut & Upfront Rest Cooldown**: Drag backpack items onto companion portraits inside Camp, jump straight to Inventory via the new **Camp Inventory** button or right-clicking a portrait (`Esc` returns to Camp), and see the 8-hour rest cooldown upfront before attempting to sleep.
-- **Automap Exit Icons for Ladders & Stairs**: 3D dungeon ladders and stairs (e.g. Old Cave, Alchemist Tower) now display the proper **Exit** icon on the automap instead of teleporter sparkles.
-- **Redesigned Clickable Cheat Console (`F11`)**: Structured two-column console (clickable toggles, instant actions, and pre-fill commands on the left; scrollable output on the right) with live active state markers, full EN/DE localization, and opt-in Dev gating.
-- **Removed Accidental `F4` / `F6` Direct Teleport Hotkeys**: Removed `F4` and `F6` keyboard shortcuts adjacent to `F5` Quicksave to prevent accidental teleports (Town & Landmark buttons remain cleanly inside the opt-in Escape Dev panel, alongside `Ctrl+M` Teleport Atlas).
+### UI, Shop Inspection & Quality-of-Life
+- **Prominent Dusk Stone Level-Up Dialog (`LEVEL UP!` / `STUFENAUFSTIEG!`) & Combat Victory Banner**:
+  - Added a celebratory Dusk Stone Level-Up modal (`page: "level-up"`) showing Redrawn/Classic companion portraits, `Level X → Y` / `Stufe X → Y` pills, color-coded `+HP`/`+LP`, `+SP`, `+SLP`, and `+TP` stat chips, and a golden **`★ Attacks per round: 1 → 2!`** (`★ Angriffe pro Runde: 1 → 2!`) milestone bar whenever APR increases — scrollable for multi-companion level-ups and cleanly dismissible via `Continue ↵`, `Enter`, `Space`, or `Esc`.
+  - Added a golden **`★ LEVEL UP!`** (`★ STUFENAUFSTIEG!`) banner above the rolling combat log on Victory and automatic popup display after combat, spoils, dialogue, or exploration XP gains.
+- **Companion Dismissal Confirmation With `Cancel` Button**: Asking a companion to leave now opens a clear confirmation step with side-by-side **`Cancel Esc`** (`Abbrechen Esc`) and crimson **`Dismiss ↵`** (`Entlassen ↵`) buttons — clicking **Cancel**, clicking the Exit door icon, or pressing **`Esc`** safely aborts with the companion’s party slot, inventory, worn gear, and vitals 100% untouched.
+- **Trader / Shop Full Item Details & Magic Effects**: Shops and chests now share Inventory’s full item-inspection layout right inside the top detail card — displaying **`ATK`/`DEF`/`M-ATK`/`M-DEF`**, **`1-handed`/`2-handed`** & finger slots, **`HP`/`SP`**, **Attribute & Skill bonuses**, **armor/weapon skill penalties**, **Spell/Potion/Scroll effects, schools, charges & SLP costs** (e.g. *Moon Amulet* / *Mond Amulett* at Theresa’s Jewelry Shop), and color-coded **Allowed Classes & Gender** for the active companion. Merchant wares show full identified stats, while player backpack items in Sell & Chest modes respect the identified flag (hiding unrevealed magic properties on unidentified loot until identified).
+- **Manual “Check for updates” Button (Title Screen & `Esc → Info`)**: Added a strictly opt-in **`Check for updates`** button on both the Title Screen and the in-game **Info** screen that checks GitHub Releases only when clicked (zero automatic background network traffic), showing up-to-date status or a clickable link to the latest release.
 
-### World, Quests, Lighting & Visual Upgrades
-- **Edition-Exact Advanced 1.33 2D Interior Tilesets & Grid-Parity Guard (`v0.3.1`)**: Added matching 4× Modern 2D interior HD tilesets specifically built from **Advanced 1.33** (`ts05_p08`, `ts06_p09`, `ts07_p09`, `ts08_p10`) and enforced strict tile-grid & cross-edition provenance guards in `WorldInterior.cs` — fixing scrambled Modern 2D tiles across 36 Advanced interiors (including Burnville’s *Haus der Künste* and *Taverne zum Kaktus*, verified across all 6,893 active Advanced tiles and 5,212 Original tiles with 0 mismatches).
-- **Consistent Modern HD 2D Player Sprite & 4× Interior Tiles**: All 2D interiors across the game (including Burnville interiors and Luminor Tower’s *Folterkeller*) now consistently use the Modern HD player sprite alongside crisp 4× higher-density interior tilesets in Modern 2D mode (Classic mode untouched).
-- **Universal Outside-Doorstep 3D Town Trader Doors**: All 27 Original / 30 Advanced hollow-shell 3D town trader and service doors (Burnville, Snakesign, Illien, Newlake, Cavetown, S’Angrila, Dor Grestin, etc.) now open their shop/service UI cleanly from outside the closed door without stepping inside an empty building shell.
-- **Burnville & Open-Gate Town Extended Roads + Seamless Alpine Horizon**: Extended the outdoor ground plane past open town gate archways (Burnville, Newlake, Gemstone Ruins, Illien) and fixed the below-horizon vertical scanline smear in both Modern and Classic sky/horizon shaders.
-- **Authentic Party-Wide 1993 Thalion Runes**: Runic signs, statues, and walls now render with authentic 1993 Thalion rune glyphs until any party member carries the **Rune-Table** (`Item 145`), automatically translating readable runic inscriptions party-wide.
-- **Spannenberg Bandit Spawn Fix**: Bandits in Spannenberg now stop respawning once Nagier’s deal or defeat is completed — including retroactive cleanup for existing saves.
-- **NPC Exchanges Honor Selected Party Member**: NPC item, gold, and food exchanges (such as Sandire’s Monster Eye trade or Baron Karsten’s gifts) now deliver into the currently selected party member’s pack and purse instead of failing whenever the hero’s pack is full.
-- **Seamless 2D Overworld Mouse-Hold Movement**: Holding Left Mouse to walk in 2D overworlds now continues seamlessly across 50×50 map chunk borders and viewport edges until released or blocked.
-- **Temple of Gala HD Walls**: Replaced blurry upscaled masonry in Temple of Gala (`Lab 05`) with crisp seamless HD mossy ashlar stone, gothic windows, bronze double doors, and rose window with matching normal maps.
-- **Orc Cave & Old Cave HD Props + Cave Bat Lighting Fix**: Upgraded cave boulders, crates, barrels, and zero-fringe iron cages to crisp HD sprites, and fixed ceiling bats so they no longer emit phantom warm light pools.
+### HD Visual Polish & Sprite Parity
+- **Modern Bandit 1:1 Standing Height Parity**: Reframed Modern Bandit sprites in *Rogue’s Wine Cellar* (`p06/object053.png`), sibling bandit creatures (`p06/object039.png`), and outdoor towns (`p05/object332.png`) so standing height and foot grounding match Classic sprites **1:1**.
+- **Robed Old Man / Elder HD Sprites**: Installed height-matched 3-frame HD sprites (`object316.png`) across all matching palettes (`p05` Burnville, Newlake, Illien, Cavetown; `p06` cellars/libraries; and `p16` Gadlon Cellars).
+- **Newlake Classical Granite Statue HD Sprites**: Installed crisp classical carved-granite HD statue sprites (`object035.png`, with draped cobalt-blue & terracotta sash and mosaic plinth, zero fringe) across all 4 palettes (`p04`, `p05`, `p06`, `p26`) including Newlake, Illien, Temple of Gala, Baron’s Palace, Luminor’s & Lebab’s Towers, Sansri’s Temple, and Gral Temple.
 
 ---
 
 ## Download & Install (Windows x64)
 
-1. Download **`Ambermoon-Godot-Remake-v0.3.1-win64.zip`** (`500.21 MiB`) below.
-2. Extract the archive to any folder (it unpacks cleanly into `Ambermoon-Godot-Remake-v0.3.1/`).
+1. Download **`Ambermoon-Godot-Remake-v0.4.0-win64.zip`** (`501.55 MiB`) below.
+2. Extract the archive to any folder (it unpacks cleanly into `Ambermoon-Godot-Remake-v0.4.0/`).
 3. Launch **`Ambermoon.exe`** (keep `data_Ambermoon_windows_x86_64` in the same folder — the .NET 8 runtime is self-contained).
 
 ---
@@ -66,13 +46,13 @@
 ## Checksum Verification (`SHA-256`)
 
 ```text
-684945b0a8d3a411d34de5ec106dbded1c14c06aab93cf14935fd82576bf309d  Ambermoon-Godot-Remake-v0.3.1-win64.zip
+0653d36356d8bbdc6a954d4c3831142c1fd316b24dea432cd0db0f75cf7d8abd  Ambermoon-Godot-Remake-v0.4.0-win64.zip
 ```
 
 Verify in Windows PowerShell:
 
 ```powershell
-Get-FileHash .\Ambermoon-Godot-Remake-v0.3.1-win64.zip -Algorithm SHA256
+Get-FileHash .\Ambermoon-Godot-Remake-v0.4.0-win64.zip -Algorithm SHA256
 ```
 
 ---
@@ -93,7 +73,7 @@ Get-FileHash .\Ambermoon-Godot-Remake-v0.3.1-win64.zip -Algorithm SHA256
 | `R` · `T` · `F` | Camp (magic, scrolls, status icons & transfers) · Wait (1 hour) · Board / dismount |
 | `F5` / `Ctrl+S` · `F9` | Dedicated Quicksave · Quickload (exploration, combat, & Game Over) |
 | `U` · `B` / `P` / `V` · `F12` | Auto-Battle · HD/Classic/Scenery toggles · Screenshot |
-| `Esc` / `F10` | Party menu (with 2D/3D/Scenery/Portraits locks), Save/Load, Settings (Mouse view, Combat speed & Difficulty) |
+| `Esc` / `F10` | Party menu (2D/3D/Scenery/Portraits locks & manual **Check for updates** in Info), Save/Load, Settings (**Story / Normal / Hard** difficulty & Combat speed) |
 
 ---
 

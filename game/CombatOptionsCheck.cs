@@ -109,6 +109,7 @@ public partial class RouteCheck
         var hero=second.Units.Single(u=>!u.Enemy && u.Id==1);
         hero.Hp-=2;
         await Tap(Key.Enter);
+        if (g.Page=="level-up") await Tap(Key.Enter);
         int currentMax=q.Vitals.MaxHp(1);
         Check(finished==1 && q.Vitals.Get(1)?.Hp==currentMax-2 && q.Vitals.Level(1)>hero.Source.Level &&
             pack.EarnedExperience==second.Experience/2,"Victory preserves lost health, grants a level and splits XP among living party members");
@@ -123,19 +124,21 @@ public partial class RouteCheck
     void CheckSpellScrollDifficulty()
     {
         var liveVitals=_game.Journal.Vitals;
-        Check(liveVitals.DifficultyProvider!=null && liveVitals.DifficultyProvider()==_game.CurrentDifficulty,
-            "Expedition wires the live combat difficulty onto Journal.Vitals for spell learning");
+        Check(liveVitals.DifficultyProvider!=null && liveVitals.DifficultyProvider()==_game.CurrentDifficulty &&
+              Items.DifficultyProvider!=null && Items.DifficultyProvider()==_game.CurrentDifficulty,
+            "Expedition wires the live combat difficulty onto Journal.Vitals and Items");
 
         var testQuest=new Quest();
         testQuest.Party.Join(10);
         var vitals=testQuest.Vitals;
         var pack=testQuest.Inventory;
         var dev=vitals.Development(10);
-        int baseReadMagic=vitals.Skill(10,8);
+        int baseReadMagic=Math.Clamp(vitals.Skill(10,8),0,100);
+        int expectedNormal=100-(100-baseReadMagic)/2;
         Check(vitals.SpellLearnChance(10,CombatDifficulty.Story)==100 &&
-              vitals.SpellLearnChance(10,CombatDifficulty.Original)==Math.Clamp(baseReadMagic,0,100) &&
-              vitals.SpellLearnChance(10,CombatDifficulty.Hard)==Math.Clamp(baseReadMagic,0,100),
-            "SpellLearnChance is 100% on Story and keeps Read Magic skill on Original and Hard");
+              vitals.SpellLearnChance(10,CombatDifficulty.Original)==expectedNormal &&
+              vitals.SpellLearnChance(10,CombatDifficulty.Hard)==baseReadMagic,
+            "SpellLearnChance is 100% on Story, halfway on Normal, and exact Read Magic skill on Hard");
 
         string[] schools=["Healing","Alchemistic","Mystic","Destruction"];
         int knownSchool=Enumerable.Range(0,schools.Length).FirstOrDefault(idx=>(dev.Mastery&(1<<idx))!=0,-1);
@@ -151,21 +154,15 @@ public partial class RouteCheck
 
         vitals.Reward(10,"SpellLearningPoints","Increase",0,learnCost*4+10,false);
         vitals.Reward(10,"Skill","Decrease",8,65535,false);
-        Check(vitals.Skill(10,8)==0 && vitals.SpellLearnChance(10,CombatDifficulty.Original)==0 &&
+        Check(vitals.Skill(10,8)==0 && vitals.SpellLearnChance(10,CombatDifficulty.Original)==50 &&
               vitals.SpellLearnChance(10,CombatDifficulty.Hard)==0 && vitals.SpellLearnChance(10,CombatDifficulty.Story)==100,
-            "Dropping Read Magic to 0 leaves 0% learn chance on Original/Hard and 100% on Story");
-
-        vitals.DifficultyProvider=()=>CombatDifficulty.Original;
-        Check(pack.TryGiveItem(scrollItem.Id,1,out _),"Give scroll for Original difficulty check");
-        string origMsg=vitals.LearnScroll(10,Array.FindIndex(pack.Bag,s=>s.Id==scrollItem.Id),pack);
-        Check(origMsg=="The scroll crumbles. The spell was not learned." && !vitals.Development(10).Spells.Contains(targetSpellId),
-            "Original difficulty preserves scroll failure on 0% Read Magic");
+            "Dropping Read Magic to 0 leaves 0% on Hard, 50% on Normal, and 100% on Story");
 
         vitals.DifficultyProvider=()=>CombatDifficulty.Hard;
         Check(pack.TryGiveItem(scrollItem.Id,1,out _),"Give scroll for Hard difficulty check");
         string hardMsg=vitals.LearnScroll(10,Array.FindIndex(pack.Bag,s=>s.Id==scrollItem.Id),pack);
         Check(hardMsg=="The scroll crumbles. The spell was not learned." && !vitals.Development(10).Spells.Contains(targetSpellId),
-            "Hard difficulty preserves scroll failure on 0% Read Magic");
+            "Hard difficulty preserves original scroll failure on 0% Read Magic");
 
         vitals.DifficultyProvider=()=>CombatDifficulty.Story;
         int slpBefore=vitals.Development(10).Slp;

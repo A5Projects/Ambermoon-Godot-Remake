@@ -70,8 +70,70 @@ public partial class RouteCheck
             "res://art/advanced/world/overworld/ts08_p10_hd.png",
             "res://art/advanced/world/overworld/ts09_p01_hd.png",
             "res://art/advanced/world/overworld/ts10_p01_hd.png",
+            "res://art/world/surfaces/p05/object316.png",
+            "res://art/world/surfaces/p16/object316.png",
+            "res://art/world/surfaces/p05/object332.png",
+            "res://art/world/surfaces/p04/object035.png",
+            "res://art/world/surfaces/p05/object035.png",
+            "res://art/world/surfaces/p06/object035.png",
+            "res://art/world/surfaces/p26/object035.png",
         })
             Check(ResourceLoader.Exists(res), $"Resource exists: {res}");
+
+        // Wave #230: Bounding-box height parity (Modern HD vs Classic) and zero chroma-key fringe
+        // across Bandit (p06/object053, p05/object332, sibling p06/object039), Robed Elder
+        // (p05/p06/p16 object316), and Classical Statue (p04/p05/p06/p26 object035).
+        {
+            var spriteSpecs = new[] {
+                ("p06/object053.png", 3, false),
+                ("p05/object332.png", 3, false),
+                ("p06/object039.png", 3, false),
+                ("p05/object316.png", 3, false),
+                ("p06/object316.png", 3, false),
+                ("p16/object316.png", 3, false),
+                ("p04/object035.png", 1, false),
+                ("p05/object035.png", 1, false),
+                ("p06/object035.png", 1, false),
+                ("p26/object035.png", 1, true),
+            };
+            foreach (var (rel, frames, advOnly) in spriteSpecs)
+            {
+                if (advOnly && !CampaignEdition.Advanced) continue;
+                using var origImg = WorldAtlas.Texture("Original/textures/" + rel, false).GetImage();
+                using var hdImg = GD.Load<Texture2D>("res://art/world/surfaces/" + rel).GetImage();
+                if (origImg.IsCompressed()) origImg.Decompress();
+                if (hdImg.IsCompressed()) hdImg.Decompress();
+                int ow = origImg.GetWidth(), ofh = origImg.GetHeight() / frames;
+                int hw = hdImg.GetWidth(), hfh = hdImg.GetHeight() / frames;
+                int fringePx = 0;
+                for (int f = 0; f < frames; f++)
+                {
+                    int oy0 = ofh, oy1 = -1, hy0 = hfh, hy1 = -1;
+                    for (int y = 0; y < ofh; y++)
+                    for (int x = 0; x < ow; x++)
+                        if (origImg.GetPixel(x, f * ofh + y).A > 0.12f) { if (y < oy0) oy0 = y; if (y > oy1) oy1 = y; }
+                    for (int y = 0; y < hfh; y++)
+                    for (int x = 0; x < hw; x++)
+                    {
+                        var p = hdImg.GetPixel(x, f * hfh + y);
+                        if (p.A > 0.12f) { if (y < hy0) hy0 = y; if (y > hy1) hy1 = y; }
+                        if (p.A > 0.05f && p.A < 0.90f)
+                        {
+                            // Detect neon-green or neon-magenta chroma-key edge fringe
+                            if (p.G - MathF.Max(p.R, p.B) > 0.28f || MathF.Min(p.R, p.B) - p.G > 0.30f)
+                                fringePx++;
+                        }
+                    }
+                    double oVis = (double)(oy1 - oy0 + 1) / ofh;
+                    double hVis = (double)(hy1 - hy0 + 1) / hfh;
+                    double ratio = hVis / Math.Max(0.01, oVis);
+                    double topGap = (double)hy0 / hfh;
+                    Check(ratio >= 0.95 && ratio <= 1.05 && topGap <= 0.025,
+                        $"HD sprite {rel} frame {f} height parity matches Classic (ratio={ratio:F3}, topGap={topGap:F3}, hdVis={hVis:F3}, origVis={oVis:F3}).");
+                }
+                Check(fringePx == 0, $"HD sprite {rel} has zero green/magenta chroma-key edge fringe (fringePx={fringePx}).");
+            }
+        }
 
         // Universal 2D tileset parity audit across ALL 2D maps (overworld + interiors) in the active edition:
         // verifies exact grid parity, cross-edition provenance (never falling back to Original when Advanced
@@ -335,6 +397,35 @@ public partial class RouteCheck
                 q.SetVariable(32, prevBurnvilleRepaired);
                 g.SetProcess(false);
             }
+
+            // 12. Wave #230 live rendered captures:
+            //     (a) Gauner's Weinkeller (Map 265) Bandit height Modern vs Classic (V toggle)
+            //     (b) Burnville (Map 285) Robed Old Man HD (p05/object316)
+            //     (c) Newlake (Map 425) Robed Old Man HD (p05/object316) & Classical Statue HD (p05/object035)
+            await SnapWorld("cc-bandit-weinkeller-modern", 265, yawOffset: 0.0f, pitch: -0.02f, lightSpell: 34, noon: false, tile: new(4, 17), dir: "Left");
+            await Tap(Key.V);
+            await Frames(3);
+            if (Rendered)
+            {
+                using var imgBanditC = await TownFrame(g.World!.GetViewport());
+                Check(imgBanditC.SavePng(Path.Combine(_out, "cc-bandit-weinkeller-classic.png")) == Error.Ok, "Captured cc-bandit-weinkeller-classic");
+            }
+            await Tap(Key.V);
+            await Frames(2);
+
+            bool prevBurnElderHidden = q.Events.CharacterHidden(285, 1, true);
+            try
+            {
+                q.Events.SetCharacterBit((285 - 1) * 32 + 1, false);
+                await SnapWorld("cc-burnville-oldman-modern", 285, yawOffset: 0.0f, pitch: 0.0f, noon: true, tile: new(26, 21), dir: "Right");
+            }
+            finally
+            {
+                q.Events.SetCharacterBit((285 - 1) * 32 + 1, prevBurnElderHidden);
+            }
+
+            await SnapWorld("cc-newlake-oldman-modern", 425, yawOffset: 0.0f, pitch: 0.0f, noon: true, tile: new(14, 6), dir: "Up");
+            await SnapWorld("cc-newlake-statue-modern", 425, yawOffset: 0.0f, pitch: 0.0f, noon: true, tile: new(7, 3), dir: "Down");
         }
         else
         {

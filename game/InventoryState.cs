@@ -42,7 +42,7 @@ internal sealed partial class InventoryState
     internal int MaxHp => Math.Max(1,Hero.MaxHp+Worn.Sum(s=>Bonus(s,i=>i.Hp)));
     internal int MaxSp => Math.Max(0,Hero.MaxSp+Worn.Sum(s=>Bonus(s,i=>i.Sp)));
     private static int Bonus(InventorySlot s, Func<ItemDefinition,int> value) =>
-        s.Empty ? 0 : value(Items.Get(s.Id)) * ((s.Flags & 4) == 0 ? 1 : -1);
+        s.Empty || (s.Flags & 2) != 0 ? 0 : value(Items.Get(s.Id)) * ((s.Flags & 4) == 0 ? 1 : -1);
     internal bool HasItem(int id) => Bag.Concat(Worn).Any(s => s.Id == id && s.Amount > 0);
     internal int CountItem(int id) => Bag.Concat(Worn).Where(s => s.Id == id).Sum(s => s.Amount);
 

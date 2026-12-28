@@ -55,7 +55,72 @@ public partial class RouteCheck
         await Tap(Key.Escape);
         await Click("TabInventory"); Check(g.Page=="inventory","Inventory is accessible from the menu");
         await Click("TabCharacter"); Check(g.Page=="character-sheet","Character sheet opens from inventory navigation");
-        await Click("TabInfo"); Check(g.Page=="menu-info","The help tab lists controls");
+        int infoFetches=0;
+        string? infoOpenedUrl=null;
+        string infoPayload="";
+        bool infoFail=false;
+        UpdateChecker.TestFetchOverride=_=>
+        {
+            infoFetches++;
+            if (infoFail) throw new InvalidOperationException("offline");
+            return Task.FromResult(infoPayload);
+        };
+        UpdateChecker.TestOpenUrlOverride=u=>infoOpenedUrl=u;
+        try
+        {
+            await Click("TabInfo"); Check(g.Page=="menu-info","The help tab lists controls");
+            await Frames(3);
+            var infoVer=Visible<Label>("InfoVersionLabel");
+            var infoRepo=Visible<Button>("InfoGithubLink");
+            var infoCheck=Visible<Button>("InfoCheckUpdates");
+            var infoStatus=g.FindChildren("InfoUpdateStatus","",true,false).OfType<Button>().Single();
+            var infoLeave=Visible<Button>("Leave");
+            Check(infoFetches==0 && infoVer.Text==UpdateChecker.CurrentVersionLabel &&
+                  infoRepo.IsVisibleInTree() && !infoCheck.Disabled && !infoStatus.Visible,
+                "Opening Info screen shows version label and Check for updates button with zero automatic network calls");
+
+            async Task WaitInfoUpdate()
+            {
+                ulong stop=Time.GetTicksMsec()+4000;
+                while ((UpdateChecker.IsChecking || !infoStatus.Visible) && Time.GetTicksMsec()<stop)
+                    await Frames(1);
+                await Frames(2);
+            }
+
+            infoPayload="""[{"tag_name":"v0.4.0","draft":false,"prerelease":true,"html_url":"https://github.com/A5Projects/Ambermoon-Godot-Remake/releases/tag/v0.4.0"}]""";
+            await Click("InfoCheckUpdates");
+            await WaitInfoUpdate();
+            Check(infoFetches==1 && !infoCheck.Disabled && infoStatus.Visible && infoStatus.Disabled &&
+                  infoStatus.Text==GameText.F($"Up to date (v{UpdateChecker.CurrentVersion})"),
+                $"Info manual update check shows UpToDate status ('{infoStatus.Text}')");
+
+            string sampleTag="v0.4.1";
+            infoPayload="""[{"tag_name":"v0.4.1","draft":false,"prerelease":true,"html_url":"https://github.com/A5Projects/Ambermoon-Godot-Remake/releases/tag/v0.4.1"}]""";
+            await Click("InfoCheckUpdates");
+            await WaitInfoUpdate();
+            Check(infoFetches==2 && !infoCheck.Disabled && infoStatus.Visible && !infoStatus.Disabled &&
+                  infoStatus.Text==GameText.F($"Update available: {sampleTag} — Open") &&
+                  !infoCheck.GetGlobalRect().Intersects(infoStatus.GetGlobalRect()) &&
+                  !infoStatus.GetGlobalRect().Intersects(infoLeave.GetGlobalRect()) &&
+                  !infoVer.GetGlobalRect().Intersects(infoRepo.GetGlobalRect()),
+                $"Info manual update check shows clickable UpdateAvailable link without overlapping footer/header controls ('{infoStatus.Text}')");
+            await Capture("info-update-available");
+            await Click("InfoUpdateStatus");
+            Check(infoOpenedUrl=="https://github.com/A5Projects/Ambermoon-Godot-Remake/releases/tag/v0.4.1",
+                "Clicking InfoUpdateStatus opens the exact GitHub release URL");
+
+            infoFail=true;
+            await Click("InfoCheckUpdates");
+            await WaitInfoUpdate();
+            Check(infoFetches==3 && !infoCheck.Disabled && infoStatus.Visible && infoStatus.Disabled &&
+                  infoStatus.Text==GameText.T("Could not check for updates"),
+                $"Info manual update check reports Failed cleanly and allows retry ('{infoStatus.Text}')");
+        }
+        finally
+        {
+            UpdateChecker.TestFetchOverride=null;
+            UpdateChecker.TestOpenUrlOverride=null;
+        }
         await Click("TabSettings"); Check(g.Page=="options","Settings opens from help");
         await Click("ControlsSettings");
         var hadHints=ExplorerPreferences.ForSession().InteractionHints;

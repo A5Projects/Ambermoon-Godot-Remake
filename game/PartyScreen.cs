@@ -195,6 +195,185 @@ public partial class Expedition
         }
     }
 
+    internal bool SuppressAutoLevelUpPopup { get; set; } = ExplorerPreferences.IsAutomatedCheck;
+
+    internal bool TryShowPendingLevelUps()
+    {
+        if (SuppressAutoLevelUpPopup || Page != "" || CombatActive || _storySpinning || _radialOpen)
+            return false;
+        if (!Journal.Vitals.HasPendingLevelUps)
+            return false;
+        var notices = Journal.Vitals.DrainLevelUps();
+        if (notices.Length == 0) return false;
+        OpenLevelUpDialog(notices);
+        return true;
+    }
+
+    internal void OpenLevelUpDialog(IReadOnlyList<LevelUpNotice> notices, Action? onClose = null)
+    {
+        if (notices.Count == 0) { onClose?.Invoke(); return; }
+        var snapshot = notices.ToArray();
+        var (stage, w, h, _) = BeginStoneOverlay(
+            "level-up",
+            "Level up!",
+            Items.Title(WorldAtlas.Find(MapId)?.Name ?? ""),
+            activeRailId: snapshot[0].MemberId,
+            showFundsInTopBar: false,
+            onResize: () => OpenLevelUpDialog(snapshot, onClose));
+
+        void Dismiss()
+        {
+            ClosePage();
+            onClose?.Invoke();
+        }
+        _primary = Dismiss;
+
+        int contentH = 0;
+        foreach (var n in snapshot)
+            contentH += (n.NewApr > n.OldApr ? 104 : 84) + 8;
+        contentH = Math.Max(92, contentH + 8);
+
+        int pw = Math.Min(680, w - 40);
+        int maxPh = Math.Min(520, h - 32);
+        int ph = Math.Clamp(164 + contentH, 272, maxPh);
+        int px = (w - pw) / 2;
+        int py = (h - ph) / 2;
+
+        var panel = StoneUi.Panel(stage, px, py, pw, ph, inset: false, brass: true);
+        panel.Name = "LevelUpPanel";
+
+        var titleLbl = StoneUi.Heading(panel, "Level up!", 20, 14, pw - 40, 30, 21, StoneUi.Amber, HorizontalAlignment.Center);
+        titleLbl.Name = "LevelUpHeading";
+
+        string subtitle = snapshot.Length == 1
+            ? GameText.F($"{snapshot[0].Name} has grown stronger!")
+            : GameText.F($"{snapshot.Length} party members have grown stronger!");
+        StoneUi.Body(panel, subtitle, 20, 48, pw - 40, 22, 13, StoneUi.Ivory,
+            wrap: false, translate: false, align: HorizontalAlignment.Center, valign: VerticalAlignment.Center);
+        StoneUi.Rule(panel, 24, 74, pw - 48, new Color(StoneUi.Amber.R, StoneUi.Amber.G, StoneUi.Amber.B, 0.55f));
+
+        int wellY = 84;
+        int wellH = ph - wellY - 66;
+        int wellW = pw - 40;
+        var well = StoneUi.Well(panel, 20, wellY, wellW, wellH);
+
+        var scroll = Put(well, new ScrollContainer
+        {
+            Name = "LevelUpScroll",
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            VerticalScrollMode = ScrollContainer.ScrollMode.Auto
+        }, 8, 8, wellW - 16, wellH - 16);
+        StoneUi.StyleScrollBar(scroll);
+
+        var list = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        list.AddThemeConstantOverride("separation", 8);
+        scroll.AddChild(list);
+
+        int cardW = wellW - 34;
+        foreach (var n in snapshot)
+        {
+            bool aprUp = n.NewApr > n.OldApr;
+            int cardH = aprUp ? 102 : 82;
+            var card = new Panel
+            {
+                Name = $"LevelUpCard{n.MemberId}",
+                CustomMinimumSize = new Vector2(cardW, cardH),
+                SizeFlagsHorizontal = SizeFlags.ExpandFill
+            };
+            var cardStyle = new StyleBoxFlat
+            {
+                BgColor = new Color(0.145f, 0.155f, 0.130f, 0.96f),
+                BorderColor = aprUp ? StoneUi.Amber : new Color(StoneUi.Brass.R, StoneUi.Brass.G, StoneUi.Brass.B, 0.72f),
+                CornerRadiusTopLeft = 4, CornerRadiusTopRight = 4, CornerRadiusBottomLeft = 4, CornerRadiusBottomRight = 4
+            };
+            cardStyle.SetBorderWidthAll(aprUp ? 2 : 1);
+            card.AddThemeStyleboxOverride("panel", cardStyle);
+            list.AddChild(card);
+
+            // Portrait frame honoring New/Classic Portraits mode
+            int pFrameW = 60, pFrameH = 64;
+            int pY = (cardH - pFrameH) / 2;
+            var pFrame = StoneUi.Well(card, 10, pY, pFrameW, pFrameH);
+            string pPath = Companion.PortraitPath(Journal.PortraitIndex(n.MemberId), PortraitsRedrawn);
+            var pPic = Picture(pFrame, pPath, 3, 3, pFrameW - 6, pFrameH - 6);
+            if (n.MemberId == 1 && PortraitsClassic2x && Journal.PortraitIndex(1) == 2)
+                pPic.Texture = ClassicPixels.Texture("house", "hero.png");
+
+            int tx = 82;
+            int tw = cardW - tx - 14;
+            StoneUi.Heading(card, n.Name, tx, 10, tw - 170, 24, 15, StoneUi.Amber, translate: false);
+
+            var lvlPill = new Panel { MouseFilter = MouseFilterEnum.Ignore };
+            var lvlStyle = new StyleBoxFlat
+            {
+                BgColor = new Color(0.24f, 0.20f, 0.10f, 0.95f),
+                BorderColor = StoneUi.Amber,
+                CornerRadiusTopLeft = 3, CornerRadiusTopRight = 3, CornerRadiusBottomLeft = 3, CornerRadiusBottomRight = 3
+            };
+            lvlStyle.SetBorderWidthAll(1);
+            lvlPill.AddThemeStyleboxOverride("panel", lvlStyle);
+            Put(card, lvlPill, cardW - 168, 9, 154, 24);
+            var lvlLbl = StoneUi.Body(lvlPill, GameText.F($"Level {n.OldLevel} → {n.NewLevel}"),
+                4, 0, 146, 24, 13, StoneUi.Amber, wrap: false, translate: false,
+                align: HorizontalAlignment.Center, valign: VerticalAlignment.Center);
+            lvlLbl.Name = $"LevelUpRank{n.MemberId}";
+
+            // Gain stat chips
+            var gains = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+            gains.AddThemeConstantOverride("separation", 8);
+            Put(card, gains, tx, 40, tw, 24);
+
+            void AddChip(string text, Color borderCol, Color textCol, string chipName)
+            {
+                var chip = new PanelContainer { Name = chipName, MouseFilter = MouseFilterEnum.Ignore };
+                var st = new StyleBoxFlat
+                {
+                    BgColor = new Color(0.09f, 0.10f, 0.085f, 0.94f),
+                    BorderColor = new Color(borderCol.R, borderCol.G, borderCol.B, 0.65f),
+                    ContentMarginLeft = 8, ContentMarginRight = 8, ContentMarginTop = 2, ContentMarginBottom = 2,
+                    CornerRadiusTopLeft = 3, CornerRadiusTopRight = 3, CornerRadiusBottomLeft = 3, CornerRadiusBottomRight = 3
+                };
+                st.SetBorderWidthAll(1);
+                chip.AddThemeStyleboxOverride("panel", st);
+                var lbl = new Label
+                {
+                    Text = text,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    MouseFilter = MouseFilterEnum.Ignore
+                };
+                lbl.AddThemeFontSizeOverride("font_size", 12);
+                lbl.AddThemeColorOverride("font_color", textCol);
+                chip.AddChild(lbl);
+                gains.AddChild(chip);
+            }
+
+            if (n.HpGain > 0) AddChip($"+{n.HpGain} {GameText.T("HP")}", StoneUi.Good, StoneUi.Good, $"GainHp{n.MemberId}");
+            if (n.SpGain > 0) AddChip($"+{n.SpGain} {GameText.T("SP")}", StoneUi.Mana, StoneUi.Mana, $"GainSp{n.MemberId}");
+            if (n.SlpGain > 0) AddChip($"+{n.SlpGain} {GameText.T("SLP")}", new Color("#b89ef0"), new Color("#d5c2ff"), $"GainSlp{n.MemberId}");
+            if (n.TpGain > 0) AddChip($"+{n.TpGain} {GameText.T("TP")}", StoneUi.Amber, StoneUi.Ivory, $"GainTp{n.MemberId}");
+
+            if (aprUp)
+            {
+                var aprBar = new Panel { Name = $"LevelUpApr{n.MemberId}", MouseFilter = MouseFilterEnum.Ignore };
+                var aprStyle = new StyleBoxFlat
+                {
+                    BgColor = new Color(0.28f, 0.22f, 0.08f, 0.96f),
+                    BorderColor = StoneUi.Amber,
+                    CornerRadiusTopLeft = 3, CornerRadiusTopRight = 3, CornerRadiusBottomLeft = 3, CornerRadiusBottomRight = 3
+                };
+                aprStyle.SetBorderWidthAll(1);
+                aprBar.AddThemeStyleboxOverride("panel", aprStyle);
+                Put(card, aprBar, tx, 70, tw, 24);
+                StoneUi.Body(aprBar, GameText.F($"★ Attacks per round: {n.OldApr} → {n.NewApr}!"),
+                    8, 0, tw - 16, 24, 12, StoneUi.Amber, wrap: false, translate: false,
+                    align: HorizontalAlignment.Left, valign: VerticalAlignment.Center);
+            }
+        }
+
+        StoneUi.BarButton(panel, "Continue   ↵", (pw - 216) / 2, ph - 52, 216, 38, Dismiss,
+            name: "LevelUpContinue", accent: true);
+    }
+
     internal void RefreshParty()
     {
         if (_partyRail == null || _partyBackdrop == null || _partyStatuses == null) return;

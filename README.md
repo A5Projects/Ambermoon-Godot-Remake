@@ -1,4 +1,4 @@
-# Ambermoon Godot Remake 0.3.1 (Beta)
+# Ambermoon Godot Remake 0.4.0 (Beta)
 
 A faithful **Godot 4.7.2 (C# / Forward+ Vulkan)** remake of Thalion Software’s 1993 Amiga RPG classic **Ambermoon** — running the complete **Ambermoon.net Advanced 1.33** campaign in English and German with real-time lighting, all-new, OPTIONAL HD artwork, instant Classic/HD art switching in multiple combinations, modern Dusk Stone UI, and bidirectional **Ambermoon.net** save compatibility.
 
@@ -39,13 +39,14 @@ Press **`B`** at any moment during exploration or combat to toggle between Redra
 
 ---
 
-## What’s New in 0.3.1 (Beta)
+## What’s New in 0.4.0 (Beta)
 
-Highlights across **`v0.3.0`** and **`v0.3.1`** since `v0.2.0` (see [`RELEASE-NOTES.md`](RELEASE-NOTES.md) for the complete list):
+Highlights since `v0.3.1` (see [`RELEASE-NOTES.md`](RELEASE-NOTES.md) for the full list):
 
-- **Combat Overhaul & Original 1993 2D Effects**: Authentic 1993 Amiga 2D combat spell animations (43 sprite sheets mapped across all 95 battle spells) and 14-frame monster death flame (skipped in Auto-Battle), true multi-target Row & All-Enemy / All-Party casting with click-anywhere aiming, configurable **Combat speed** (`Slow / Normal / Fast / Very fast`), scrollable rolling **Combat Log**, mixed melee+ranged Auto-Battle advance, automatic ranged ammo refill, Combat Inventory drag-and-drop onto portraits, and **Story-difficulty** 100% spell-scroll learning.
-- **UI, HUD & Controls Polish**: Top-bar **Active Light** (with live duration bar) and **Monster Eye** (closed vs glowing alert) indicators flanking the compass; unoccluded **portrait status effect icons** across Camp (`RAST`), Inventory, and all Dusk Stone overlays; **`M` / Map** opening the painted 1993 **Lyramion World Map** (`3090×2368`, EN/DE labels, zoom & pan) on the overworld when carried; Inventory **`Sort`** stack combiner, double-click Use/Equip, and **`FULL` / `HEAVY`** portrait drag markers; Camp transfers, Inventory shortcut & upfront rest cooldown; **`1–6`** quick party-member selection (`Alt+1`–`Alt+6` direct inventory), **`T`** Wait (1 hour), **`F`** Transport, **`Settings → Controls → First-person mouse`** live toggle, closed shop dialogs defaulting to **`Leave`** on `Enter`, redesigned clickable **`F11`** Cheat Console, and removed accidental `F4`/`F6` teleport hotkeys.
-- **World, Quests & HD Visual Fixes**: Edition-exact **Advanced 1.33** & **Original 1.22** 4× Modern 2D interior tilesets with strict grid-parity guards (fixing scrambled tiles across 36 Advanced interiors including Burnville’s *Haus der Künste* and *Taverne zum Kaktus*) + consistent Modern HD 2D player sprites across all 2D interiors (including *Folterkeller*); universal outside-doorstep triggering for all hollow-shell 3D town trader doors; Burnville & open-gate town extended roads + seamless alpine horizons; Temple of Gala HD masonry, Orc/Old Cave HD props & cave bat lighting fix; authentic party-wide 1993 Thalion runes (`Rune-Table`), Spannenberg bandit cleanup, selected-member NPC exchanges, automap Exit icons for ladders/stairs, and seamless 2D overworld mouse-hold movement across map borders.
+- **3-Tier Difficulty Overhaul (`Story` / `Normal` / `Hard`) & Equipment Breakage**: Rebalanced combat & exploration scaling across **Story**, **Normal**, and **Hard** — covering enemy damage & hit rates, party physical miss rates (`¼` classic in Normal / `½` classic in Hard), canonical 40-item weapon/shield/armor breakage (`0%` / `¼` / `½` classic, with **Repair Item** supporting equipped broken gear), spell-cast & scroll-learning success (`100%` Story / `½` fail Normal / original Hard), and carry weight limit (`2.0 / 1.0 / 0.5 kg/STR` while keeping lighter item/gold/food weights) — with a live summary directly in **Settings → Gameplay**.
+- **Hero 2nd Attack at Level 16, Dusk Stone Level-Up Dialog & Victory Banner**: Fixed the Attacks-Per-Round progression formula (`1 + level / aprLevels`, unlocking the Hero’s 2nd attack at **Level 16** with automatic mid-campaign save sync) and added a celebratory Dusk Stone **`LEVEL UP!`** (`STUFENAUFSTIEG!`) dialog with portraits, `+HP`/`+SP`/`+SLP`/`+TP` chips, golden `★ Attacks per round` callouts, and a golden Combat Victory banner.
+- **Companion Dismiss Cancel & Full Trader Item Details**: Added a safe **`Cancel`** (`Abbrechen` / `Esc`) confirmation step before dismissing companions so no one is removed accidentally, and upgraded shops & chests to display full item stats (`ATK`/`DEF`/`M-ATK`/`M-DEF`, `HP`/`SP`, attribute/skill bonuses & penalties, spells/charges/SLP, and color-coded class/gender eligibility).
+- **HD Sprite Upgrades & Manual Update Checker**: Matched Modern Bandit standing height 1:1 with Classic, added HD Robed Old Man sprites (Burnville, Newlake, Illien, Cavetown, cellars & Gadlon Cellars) and classical granite HD Newlake Statue sprites across 4 palettes, and added a strictly manual **`Check for updates`** button on the Title Screen and in-game **Esc → Info** screen (zero automatic background network calls).
 
 ---
 
@@ -55,7 +56,7 @@ Highlights across **`v0.3.0`** and **`v0.3.1`** since `v0.2.0` (see [`RELEASE-NO
 - **New Game Character Creation**: Original-style floating Title Screen over the Lyramion panorama leading into a Dusk Stone Character Creation screen with custom hero naming (up to 15 characters with full native accent round-trip), Male/Female gender selection, and 18 selectable portraits (with optional redrawn HD hero portraits, including Mando and Monika).
 - **Forward+ Dynamic Lighting, HD Dungeons & Seamless Town Horizons**:
   - Real-time sunlight, twilight/night cycles, clustered firelight, torches, lanterns, Light spells, true dark interior SDFGI without outdoor sky-light leakage, and optional **Dungeon GI** (**High (SDFGI)** default vs **Standard** in Display Settings for mid-range GPUs).
-  - Updated HD artwork across **Temple of Gala** (seamless mossy ashlar walls, gothic windows, and rose window), **Orc Cave & Old Cave** (HD rocks, cages, crates, and barrels), **Burnville & open-gate 3D towns** (extended exterior road meeting a seamless alpine horizon in both Modern and Classic modes), universal outside-doorstep triggering for hollow-shell 3D town trader doors, and consistent **Modern HD 2D player sprites** with crisp 4× interior tiles across all 2D interiors (including Burnville interiors and Luminor Tower’s *Folterkeller*).
+  - Updated HD artwork across **Temple of Gala** (seamless mossy ashlar walls, gothic windows, and rose window), **Orc Cave & Old Cave** (HD rocks, cages, crates, and barrels), **Burnville, Newlake & open-gate 3D towns** (extended exterior road meeting a seamless alpine horizon, height-matched Modern Bandits, HD Robed Old Man NPCs, and classical granite HD Newlake Statues across 4 palettes), universal outside-doorstep triggering for hollow-shell 3D town trader doors, and consistent **Modern HD 2D player sprites** with crisp 4× interior tiles across all 2D interiors (including Burnville interiors and Luminor Tower’s *Folterkeller*).
 - **Instant Graphics Controls (`B` / `V` / `P` + Per-Layer Locks)**:
   - **`B`** toggles Redrawn HD vs Classic artwork in place.
   - **`P`** switches Classic mode between **Classic 2×** and **Original** pixels.
@@ -64,7 +65,7 @@ Highlights across **`v0.3.0`** and **`v0.3.1`** since `v0.2.0` (see [`RELEASE-NO
 - **Tactical Combat Overhaul & Authentic 1993 2D Effects**:
   - Original 1993 Amiga **2D combat spell animations** and **14-frame monster death flame** (43 sprite sheets mapped across all 95 battle spells) playing directly on the battlefield panorama in manual combat (automatically skipped during Auto-Battle for speed).
   - True **multi-target Row & All-Enemy / All-Party spells** with full row/grid aiming highlights and click-anywhere confirmation (no need to click directly on a monster sprite).
-  - Configurable **Settings → Gameplay → Combat speed** (**`Slow` / `Normal` / `Fast` / `Very fast`**), scrollable **rolling Combat Log** with round dividers, mixed melee+ranged Auto-Battle advance, automatic **ranged ammo refill** from backpack stacks, and **Combat Inventory drag-and-drop** onto party portraits with instant combatant sync.
+  - Configurable **Settings → Gameplay → Combat difficulty** (**`Story` / `Normal` / `Hard`** with live summary covering enemy scaling, physical miss rates, canonical 40-item equipment breakage + **Repair Item** equipped-broken support, spell/scroll fail scaling, and `2.0 / 1.0 / 0.5 kg/STR` carry limits), **Combat speed** (**`Slow` / `Normal` / `Fast` / `Very fast`**), scrollable **rolling Combat Log**, Hero 2nd attack at **Level 16** (`1 + level / aprLevels`), mixed melee+ranged Auto-Battle advance, automatic **ranged ammo refill**, and **Combat Inventory drag-and-drop** onto party portraits.
 - **Dusk Stone UI, Top-Bar HUD & Modern Quality of Life**:
   - Unified full-screen Dusk Stone overlays with flush-left party portrait rail, **unoccluded live status effect badges** visible in exploration, Camp (`RAST`), Inventory, Combat, and all overlays, persistent dead party member skull portraits (Classic + optional HD), and instant **`FULL` / `HEAVY`** (`VOLL` / `SCHWER`) portrait drag-block markers.
   - Top-bar **Active Light** indicator (flame emblem + live remaining-duration bar) and **Monster Eye** indicator (calm closed eyelid vs glowing alert eye when watched) flanking the compass in 3D and 2D.
@@ -72,7 +73,9 @@ Highlights across **`v0.3.0`** and **`v0.3.1`** since `v0.2.0` (see [`RELEASE-NO
   - Dual-pane **Treasure Chest & Container UI** allowing you to store items, split stacks, and deposit gold or rations back into chests right alongside the active party member’s pack.
   - **Camp / Rest** always opens for Camp Magic & Spell Scrolls even when resting is blocked, checks the 8-hour rest cooldown upfront, and supports drag-to-portrait item transfers and right-click portrait Inventory shortcuts.
   - Press **`M`** (or click the Map quick-slot/radial button) on the Lyramion 2D overworld while carrying the **Map of Lyramion** to open the **painted 1993 World Map** (with localized EN/DE calligraphy, zoom, and pan), plus clear **Exit** icons for dungeon ladders and stairs on the 3D automap.
-  - Bottom-right **9-block quick action HUD** (`H` / `Num 1–9`), centered **radial action wheel** (`Tab` / Middle Mouse), **right-click `-` / `+`** Min/Max steppers, authentic **party-wide 1993 runic text** unlocked by carrying the Rune-Table (`Item 145`), **Story-difficulty guaranteed spell-scroll learning**, NPC item/gold exchanges targeting the selected party member, and seamless **2D overworld mouse-hold steering** across map chunk borders.
+  - Prominent Dusk Stone **`LEVEL UP!`** (`STUFENAUFSTIEG!`) dialog & Combat Victory banner showing companion portraits, exact `+HP`/`+SP`/`+SLP`/`+TP` gains, and golden `★ Attacks per round` callouts; safe **`Cancel`** (`Abbrechen` / `Esc`) confirmation on companion dismissals; and full item-inspection details (magic effects, spells, charges, bonuses/penalties, and color-coded class/gender usability) directly inside **Shops / Traders** and **Chests**.
+  - Strictly manual **`Check for updates`** button on the Title Screen and in-game **Esc → Info** screen (opt-in GitHub Releases check; zero automatic background network calls).
+  - Bottom-right **9-block quick action HUD** (`H` / `Num 1–9`), centered **radial action wheel** (`Tab` / Middle Mouse), **right-click `-` / `+`** Min/Max steppers, authentic **party-wide 1993 runic text** unlocked by carrying the Rune-Table (`Item 145`), NPC item/gold exchanges targeting the selected party member, and seamless **2D overworld mouse-hold steering** across map chunk borders.
 - **Dedicated Quicksave, Autosave & Game Over Flow**:
   - Dedicated **Quicksave** (`F5` / `Ctrl+S`) and **Autosave** slots pinned cleanly at the top of every Save/Load list — 100% `Ambermoon.net`-compatible without ever overwriting manual slots.
   - Configurable **Settings → Gameplay → Autosave** (`Off` / `10 min` / `20 min` / `30 min`, default **`10 min`**) that saves only during safe exploration (deferring cleanly while in combat or menus).
@@ -86,13 +89,13 @@ Highlights across **`v0.3.0`** and **`v0.3.1`** since `v0.2.0` (see [`RELEASE-NO
 
 ## Download & Play (Windows x64)
 
-1. Download **`Ambermoon-Godot-Remake-v0.3.1-win64.zip`** from the [GitHub Releases](https://github.com/A5Projects/Ambermoon-Godot-Remake/releases) page.
-2. Extract the archive to any folder (e.g. `C:\Games\Ambermoon-Godot-Remake-v0.3.1\`).
+1. Download **`Ambermoon-Godot-Remake-v0.4.0-win64.zip`** from the [GitHub Releases](https://github.com/A5Projects/Ambermoon-Godot-Remake/releases) page.
+2. Extract the archive to any folder (e.g. `C:\Games\Ambermoon-Godot-Remake-v0.4.0\`).
 3. Run **`Ambermoon.exe`**. Keep the adjacent `data_Ambermoon_windows_x86_64` folder next to `Ambermoon.exe` (it contains the game assembly and self-contained .NET 8 runtime — no separate .NET or Godot installation is required).
 
 > **Tip**: Verify download integrity against `SHA256SUMS.txt` using PowerShell:
 > ```powershell
-> Get-FileHash .\Ambermoon-Godot-Remake-v0.3.1-win64.zip -Algorithm SHA256
+> Get-FileHash .\Ambermoon-Godot-Remake-v0.4.0-win64.zip -Algorithm SHA256
 > ```
 
 ---
@@ -120,7 +123,7 @@ All exploration & menu actions can be rebound in **Esc → Settings → Keybindi
 | Quicksave / Quickload | **`F5`** or **`Ctrl+S`** (dedicated Quicksave slot) · **`F9`** (load in exploration, combat, or Game Over) |
 | Combat orders | **`A`** Attack · **`M`** Move · **`P`** Parry · **`S`** Spells/Items (click any cell in row/grid for area spells) · **`F`** Flee · **`U`** Auto-Battle · **`Tab`** Cycle · **`Backspace`** Clear |
 | Graphics switches | **`B`** Redrawn HD ↔ Classic · **`P`** Classic 2× ↔ Original · **`V`** New 2D ↔ Classic 2D scenery · **Esc** per-layer **2D / 3D / Scenery / Portraits** locks |
-| Settings & Screenshots | **`F10`** Settings (including **First-person mouse**, **Combat speed** & **Difficulty**) · **`F12`** Save PNG screenshot to `screenshots/` |
+| Settings, Updates & Screenshots | **`F10`** Settings (**First-person mouse**, **Combat speed** & **`Story / Normal / Hard`** difficulty) · **Title / Esc → Info** manual **Check for updates** · **`F12`** Save PNG screenshot to `screenshots/` |
 | Developer tools *(opt-in)* | Enable in **Settings → Gameplay → Developer tools** (`-- --dev`): **`F11`** Clickable Console · **`Ctrl+M`** Teleport Atlas · **Esc → Dev** Town / Landmark shortcuts |
 
 ---

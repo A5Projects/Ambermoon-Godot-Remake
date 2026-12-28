@@ -12,14 +12,25 @@ internal sealed record MemberDevelopment(int Level,int Experience,int HpGain,int
     int Flags,int AttackGain,int DefenseGain,int MagicAttackGain,int MagicDefenseGain,int[] Attributes,int[] MaxAttributes,
     int[] Skills,int[] MaxSkills,int[] Spells,int Languages,int Portrait=-1);
 
+internal sealed record LevelUpNotice(int MemberId,string Name,int OldLevel,int NewLevel,
+    int HpGain,int SpGain,int SlpGain,int TpGain,int OldApr,int NewApr);
+
 internal sealed partial class PartyVitals
 {
     const CombatCondition Dead=CombatCondition.DeadCorpse|CombatCondition.DeadAshes|CombatCondition.DeadDust;
 
+    internal static int AprLevelsFor(int id,CombatGrowth g)=>id==1 ? 16 : g.AprLevels;
+    internal static int MinAprForLevel(int id,int level,CombatGrowth g)
+    {
+        int aprLevels=AprLevelsFor(id,g);
+        return aprLevels<=0 ? 1 : 1+level/aprLevels;
+    }
+
     static MemberDevelopment Initial(CombatProfile member)
     {
         var g=member.Growth!;
-        return new(member.Level,g.Experience,0,0,g.Slp,g.Tp,member.Apr,g.Mastery,member.Flags,0,0,0,0,
+        int apr=Math.Max(member.Apr,MinAprForLevel(member.Id,member.Level,g));
+        return new(member.Level,g.Experience,0,0,g.Slp,g.Tp,apr,g.Mastery,member.Flags,0,0,0,0,
             g.Attributes,g.MaxAttributes,g.Skills,g.MaxSkills,member.Spells,g.Languages);
     }
 
@@ -27,12 +38,18 @@ internal sealed partial class PartyVitals
     {
         var member=CombatBattle.Profiles[id];
         var state=Get(id)??new(member.Hp,member.Sp,Conditions:(CombatCondition)member.Conditions);
-        if (state.Development!=null) return state;
+        if (state.Development!=null)
+        {
+            int minApr=MinAprForLevel(id,state.Development.Level,member.Growth!);
+            return state.Development.Apr<minApr
+                ? state with {Development=state.Development with {Apr=minApr}}
+                : state;
+        }
         var fresh=state with {Development=Initial(member)};
         // Earlier saves stored combat XP without level-up effects. Apply those levels once,
         // with reproducible gains until the migrated member is written to the next checkpoint.
         int legacy=id==1 ? _pack.EarnedExperience : state.BattleExperience;
-        return legacy<=0 ? fresh : Gain(id,fresh,legacy,new Random(7919*id+legacy));
+        return legacy<=0 ? fresh : Gain(id,fresh,legacy,new Random(7919*id+legacy),0,null,out _);
     }
     internal MemberDevelopment Development(int id)=>Current(id).Development!;
     internal int Level(int id)=>Development(id).Level;
@@ -42,13 +59,14 @@ internal sealed partial class PartyVitals
     internal int Skill(int id,int index)=>Math.Max(0,Development(id).Skills[index]+EquipmentBonus(id,g=>g.Skill==index ? g.SkillValue : 0)
         -EquipmentBonus(id,g=>(g.Penalty1==index ? g.Value1 : 0)+(g.Penalty2==index ? g.Value2 : 0),false));
     int EquipmentBonus(int id,Func<CombatGear,int> bonus,bool curse=true)=>EquipmentChange(id,s=>
-        CombatBattle.Equipment.TryGetValue(s.Id,out var gear) ? bonus(gear)*(curse && (s.Flags&4)!=0 ? -1 : 1) : 0);
+        (s.Flags&2)==0 && CombatBattle.Equipment.TryGetValue(s.Id,out var gear) ? bonus(gear)*(curse && (s.Flags&4)!=0 ? -1 : 1) : 0);
     internal CombatProfile BattleProfile(CombatProfile p)
     {
         int id=p.Id; var d=Development(id);
+        int apr=Math.Max(d.Apr,MinAprForLevel(id,d.Level,p.Growth!));
         bool exhausted=(Current(id).Conditions & CombatCondition.Exhausted)!=0;
         int Scale(int v)=>exhausted ? Math.Max(1,v/2) : v;
-        return p with {Level=d.Level,MaxHp=MaxHp(id),MaxSp=MaxSp(id),Apr=d.Apr,Spells=d.Spells,Flags=d.Flags,
+        return p with {Level=d.Level,MaxHp=MaxHp(id),MaxSp=MaxSp(id),Apr=apr,Spells=d.Spells,Flags=d.Flags,
             Attack=(id==1 ? _pack.Damage : p.Attack+ItemChange(id,i=>i.Damage))+d.AttackGain,
             Defense=(id==1 ? _pack.Defense : p.Defense+ItemChange(id,i=>i.Defense))+d.DefenseGain,
             MagicAttack=p.MagicAttack+d.MagicAttackGain+EquipmentBonus(id,g=>g.Attack),
@@ -63,11 +81,15 @@ internal sealed partial class PartyVitals
         _=>(g.Hp,g.Sp,g.Learning,g.Training)
     } : (g.Hp,g.Sp,g.Learning,g.Training);
 
-    static CombatVitals Gain(int id,CombatVitals state,int xp,Random rng,int levels=0)
+    static CombatVitals Gain(int id,CombatVitals state,int xp,Random rng,int levels,string? memberName,out LevelUpNotice? notice)
     {
+        notice=null;
         var d=state.Development!; var g=CombatBattle.Profiles[id].Growth!;
         var (baseHp,baseSp,baseSlp,baseTp)=LevelGains(id,g);
-        d=d with {Experience=(int)Math.Clamp((long)d.Experience+xp,0,int.MaxValue)};
+        int oldLevel=d.Level;
+        int oldApr=Math.Max(d.Apr,MinAprForLevel(id,d.Level,g));
+        int oldHpGain=d.HpGain, oldSpGain=d.SpGain, oldSlp=d.Slp, oldTp=d.Tp;
+        d=d with {Experience=(int)Math.Clamp((long)d.Experience+xp,0,int.MaxValue),Apr=oldApr};
         int hp=state.Hp, sp=state.Sp, target=Math.Min(50,d.Level+levels);
         int Roll(int increment)=>increment*rng.Next(50,101)/100;
         while(d.Level<50 && (d.Level<target || xp>0 && d.Experience>=g.Factor*(d.Level+1)*(d.Level+2)/2))
@@ -75,11 +97,19 @@ internal sealed partial class PartyVitals
             int hpAdd=Roll(baseHp), spAdd=g.Magic ? Roll(baseSp)+d.Attributes[1]/25 : 0;
             int slp=g.Magic ? Roll(baseSlp)+d.Attributes[1]/25 : 0;
             int next=d.Level+1;
+            int nextApr=Math.Max(d.Apr,MinAprForLevel(id,next,g));
             d=d with {Level=next,HpGain=d.HpGain+hpAdd,SpGain=d.SpGain+spAdd,
                 Slp=Math.Min(65535,d.Slp+slp),Tp=Math.Min(65535,d.Tp+Roll(baseTp)),
-                Apr=g.AprLevels==0 ? 1 : Math.Max(d.Apr,next/g.AprLevels)};
+                Apr=nextApr};
             if (hp>0) hp+=hpAdd;
             sp+=spAdd;
+        }
+        if (memberName!=null && d.Level>oldLevel)
+        {
+            notice=new(id,memberName,oldLevel,d.Level,
+                d.HpGain-oldHpGain,d.SpGain-oldSpGain,
+                d.Slp-oldSlp,d.Tp-oldTp,
+                oldApr,d.Apr);
         }
         return state with {Hp=hp,Sp=sp,Development=d};
     }
@@ -102,10 +132,14 @@ internal sealed partial class PartyVitals
         {
             case "Experience":
                 int signed=operation=="Decrease" ? -Math.Min(amount,d.Experience) : amount;
-                s=Gain(id,s,signed,Random.Shared);
+                s=Gain(id,s,signed,Random.Shared,0,MemberTitle(id),out var xpLevelUp);
+                if(xpLevelUp!=null) EnqueueLevelUp(xpLevelUp);
                 if(id==1) _pack.EarnReward("Experience",signed);
                 Put(id,s); return true;
-            case "Level": Put(id,Gain(id,s,0,Random.Shared,operation=="Increase"?amount:0)); return true;
+            case "Level":
+                s=Gain(id,s,0,Random.Shared,operation=="Increase"?amount:0,MemberTitle(id),out var directLevelUp);
+                if(directLevelUp!=null) EnqueueLevelUp(directLevelUp);
+                Put(id,s); return true;
             case "HitPoints":
                 s=s with {Hp=Adjust(s.Hp,MaxHp(id))};
                 if(s.Hp==0) s=s with {Conditions=s.Conditions|CombatCondition.DeadCorpse};
@@ -237,8 +271,28 @@ internal sealed partial class PartyVitals
         return true;
     }
     internal Func<CombatDifficulty>? DifficultyProvider { get; set; }
-    internal int SpellLearnChance(int id, CombatDifficulty difficulty) =>
-        difficulty == CombatDifficulty.Story ? 100 : Math.Clamp(Skill(id, 8), 0, 100);
+
+    internal static int SpellCastChance(int castSkill, CombatDifficulty difficulty)
+    {
+        int skill = Math.Clamp(castSkill, 0, 100);
+        return difficulty switch
+        {
+            CombatDifficulty.Story => 100,
+            CombatDifficulty.Hard => skill,
+            _ => 100 - (100 - skill) / 2
+        };
+    }
+
+    internal int SpellLearnChance(int id, CombatDifficulty difficulty)
+    {
+        int readMagic = Math.Clamp(Skill(id, 8), 0, 100);
+        return difficulty switch
+        {
+            CombatDifficulty.Story => 100,
+            CombatDifficulty.Hard => readMagic,
+            _ => 100 - (100 - readMagic) / 2
+        };
+    }
 
     internal string LearnScroll(int id,int bagSlot,InventoryState? from=null)
     {

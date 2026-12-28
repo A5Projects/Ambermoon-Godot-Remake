@@ -93,7 +93,7 @@ internal sealed partial class Combatant
         _learned=source.Spells.Select(id=>CombatBattle.Spellbook.GetValueOrDefault(id)).OfType<CombatSpell>().Where(s=>s.Battle).ToArray();
         Bag=pack?.Bag??[];
         Worn=pack?.Worn??[];
-        Weapon=enemy ? source.Weapon : Worn[3].Id;
+        Weapon=enemy ? source.Weapon : ((Worn[3].Flags&2)!=0 ? 0 : Worn[3].Id);
         Stock=source.Loot.Select(InventorySlot.From).ToList();
         AmmoType=CombatBattle.WeaponTypes.GetValueOrDefault(Weapon)?.Uses??0;
         Ammo=!enemy && AmmoType!=0 ? Bag.Append(Worn[5]).Where(s=>CombatBattle.IsAmmo(s.Id,AmmoType)).Sum(s=>s.Amount) : source.Ammo;
@@ -116,7 +116,7 @@ internal sealed partial class Combatant
         Worn=pack.Worn;
         Attack=updated.Attack;
         Defense=updated.Defense;
-        Weapon=Worn[3].Id;
+        Weapon=(Worn[3].Flags&2)!=0 ? 0 : Worn[3].Id;
         AmmoType=CombatBattle.WeaponTypes.GetValueOrDefault(Weapon)?.Uses??0;
         Ammo=AmmoType!=0 ? Bag.Append(Worn[5]).Where(s=>CombatBattle.IsAmmo(s.Id,AmmoType)).Sum(s=>s.Amount) : 0;
         _rangedWeaponBonus=0;
@@ -162,6 +162,47 @@ internal sealed partial class Combatant
         if (_equippedAmmoBonus==0) return;
         Attack-=_equippedAmmoBonus;
         _equippedAmmoBonus=0;
+    }
+
+    internal ItemDefinition? BreakWornSlot(int slotIndex)
+    {
+        if (Enemy || (uint)slotIndex>=Worn.Length) return null;
+        var slot=Worn[slotIndex];
+        if (slot.Empty || (slot.Flags&2)!=0) return null;
+        var item=Items.Get(slot.Id);
+        int sign=(slot.Flags&4)!=0 ? -1 : 1;
+        Worn[slotIndex]=slot with { Flags=slot.Flags|2 };
+        if (slotIndex==3)
+        {
+            if (Weapon==slot.Id)
+            {
+                if (AmmoType!=0)
+                {
+                    Attack-=_rangedWeaponBonus+_equippedAmmoBonus;
+                    _rangedWeaponBonus=0;
+                    _equippedAmmoBonus=0;
+                    AmmoType=0;
+                    Ammo=0;
+                }
+                else Attack-=item.Damage*sign;
+                Weapon=0;
+            }
+            Defense-=item.Defense*sign;
+        }
+        else
+        {
+            Attack-=item.Damage*sign;
+            Defense-=item.Defense*sign;
+        }
+        if (CombatBattle.Equipment.TryGetValue(slot.Id,out var gear))
+        {
+            Source=Source with
+            {
+                MagicAttack=Source.MagicAttack-gear.Attack*sign,
+                MagicDefense=Source.MagicDefense-gear.Defense*sign
+            };
+        }
+        return item;
     }
 
     internal int CombatSpellKeyForSlot(bool worn, int index)
@@ -581,18 +622,55 @@ internal sealed partial class CombatBattle
         int baseAttack=actor.Attack;
         if (usedAmmo) SpendAmmo(actor);
         bool automatic=GodMode && !actor.Enemy;
-        int hit=Chance(actor,actor.Source.AttackSkill);
-        if (!automatic && (_random.Next(100)>hit || target.Source.MagicDefense>actor.Source.MagicAttack && actor.Source.MagicAttack>=0))
+        int hit=AttackHitChance(actor.Enemy,actor.Source.AttackSkill,Difficulty);
+        if (!automatic && (_random.Next(100)>=hit || target.Source.MagicDefense>actor.Source.MagicAttack && actor.Source.MagicAttack>=0))
         { Log(GameText.F($"{actor.Name} misses {target.Name}."),actor,target,kind); return; }
         bool critical=(target.Source.Flags&4)==0 && _random.Next(100)<actor.Source.Critical;
         if (critical)
-        { Damage(actor,target,target.Hp,kind,GameText.F($"{actor.Name} lands a critical hit on {target.Name}"),true); return; }
+        {
+            Damage(actor,target,target.Hp,kind,GameText.F($"{actor.Name} lands a critical hit on {target.Name}"),true);
+            TryBreakWeaponOnAttack(actor);
+            return;
+        }
         if (!automatic && target.Order?.Kind==CombatOrderKind.Parry && _random.Next(100)<target.Source.Parry)
-        { Log(GameText.F($"{target.Name} parries {actor.Name}’s blow."),actor,target,kind); return; }
+        {
+            Log(GameText.F($"{target.Name} parries {actor.Name}’s blow."),actor,target,kind);
+            TryBreakWeaponOnAttack(actor);
+            TryBreakEquipment(target,3);
+            TryBreakEquipment(target,5,shieldOnly:true);
+            return;
+        }
         int attack=(baseAttack+actor.Source.Strength/25)*(100+(actor.Enemy ? 0 : _buffLevels[2]))/100;
         int defense=(target.Defense+target.Source.Stamina/25)*(100+(target.Enemy ? 0 : _buffLevels[1]))/100;
         int damage=_random.Next(50,101)*attack/100-_random.Next(50,101)*defense/100;
         Damage(actor,target,damage,kind,GameText.F($"{actor.Name} attacks {target.Name}"));
+        TryBreakWeaponOnAttack(actor);
+        TryBreakEquipment(target,4,armorOnly:true);
+    }
+
+    void TryBreakWeaponOnAttack(Combatant actor)
+    {
+        if (actor.Enemy || GodMode || actor.Worn.Length<=3) return;
+        var slot=actor.Worn[3];
+        if (slot.Empty || (slot.Flags&2)!=0 || actor.Weapon!=slot.Id) return;
+        TryBreakEquipment(actor,3);
+    }
+
+    void TryBreakEquipment(Combatant unit,int slotIndex,bool shieldOnly=false,bool armorOnly=false)
+    {
+        if (unit.Enemy || GodMode || (uint)slotIndex>=unit.Worn.Length) return;
+        var slot=unit.Worn[slotIndex];
+        if (slot.Empty || (slot.Flags&2)!=0) return;
+        var def=Items.Get(slot.Id);
+        if (shieldOnly && def.Type!="Shield") return;
+        if (armorOnly && def.Type!="Armor") return;
+        int chance=Items.ScaledBreakChance(slot.Id,Difficulty);
+        if (chance<=0 || _random.Next(1000)>=chance) return;
+        if (unit.BreakWornSlot(slotIndex) is {} broken)
+        {
+            if (slotIndex==3) ClearOrder(unit);
+            Log(GameText.F($"{unit.Name}'s {broken.Title} breaks!"),unit,kind:CombatOrderKind.Attack);
+        }
     }
     void SpendAmmo(Combatant actor)
     {
@@ -622,9 +700,34 @@ internal sealed partial class CombatBattle
         actor.SwitchToMelee();
         ClearOrder(actor);
     }
-    int Chance(Combatant actor,int original)=>Difficulty switch {
-        CombatDifficulty.Story=>actor.Enemy ? Math.Max(5,original-45) : Math.Max(84,original),
-        CombatDifficulty.Hard when actor.Enemy=>Math.Min(99,original+10), _=>original };
+    internal static int AttackHitChance(bool enemy,int attackSkill,CombatDifficulty difficulty)
+    {
+        if (enemy)
+            return difficulty switch
+            {
+                CombatDifficulty.Story => Math.Max(5,attackSkill-45),
+                CombatDifficulty.Hard => Math.Min(99,attackSkill+10),
+                _ => Math.Clamp(attackSkill,0,100)
+            };
+        int skill=Math.Clamp(attackSkill,0,100);
+        int classicMiss=100-skill;
+        return difficulty switch
+        {
+            CombatDifficulty.Story => Math.Max(85,skill),
+            CombatDifficulty.Hard => 100-classicMiss/2,
+            _ => 100-classicMiss/4
+        };
+    }
+
+    internal static int SpellCastHitChance(bool enemy,int castSkill,CombatDifficulty difficulty) =>
+        enemy
+            ? difficulty switch
+            {
+                CombatDifficulty.Story => Math.Max(5,castSkill-45),
+                CombatDifficulty.Hard => Math.Min(99,castSkill+10),
+                _ => Math.Clamp(castSkill,0,100)
+            }
+            : PartyVitals.SpellCastChance(castSkill,difficulty);
     void Damage(Combatant actor,Combatant target,int raw,CombatOrderKind kind,string message,bool critical=false)
     {
         int amount=Math.Max(0,raw);

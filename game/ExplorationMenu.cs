@@ -377,6 +377,8 @@ public partial class Expedition
         }).CallDeferred();
     }
 
+    private UpdateCheckResult? _infoUpdateResult;
+
     void OpenMenuInfo()
     {
         var (stage, w, h, hover) = BeginStoneOverlay(
@@ -389,8 +391,48 @@ public partial class Expedition
         const int pad = 10;
         int pw = w - pad * 2, ph = h - pad * 2;
         var panel = StoneUi.Panel(stage, pad, pad, pw, ph, inset: false, brass: true);
-        StoneUi.Heading(panel, "Controls", 20, 14, pw - 40, 26, 14, StoneUi.Amber);
+        StoneUi.Heading(panel, "Controls", 20, 14, 240, 26, 14, StoneUi.Amber);
         StoneUi.Rule(panel, 20, 46, pw - 40);
+
+        const int linkFontSize = 12;
+        var repoLink = new Button
+        {
+            Name = "InfoGithubLink",
+            Text = TitleMenu.ProjectRepoLabel,
+            FocusMode = FocusModeEnum.None,
+            MouseDefaultCursorShape = CursorShape.PointingHand,
+            Alignment = HorizontalAlignment.Right,
+            TooltipText = TitleMenu.ProjectRepoUrl
+        };
+        panel.AddChild(repoLink);
+        repoLink.AddThemeFontSizeOverride("font_size", linkFontSize);
+        int linkW = Math.Max(316, Mathf.CeilToInt(repoLink.GetThemeFont("font").GetStringSize(TitleMenu.ProjectRepoLabel, HorizontalAlignment.Left, -1, linkFontSize).X) + 18);
+        int linkX = pw - 20 - linkW;
+        repoLink.Position = new Vector2(linkX, 13);
+        repoLink.Size = new Vector2(linkW, 28);
+        repoLink.AddThemeColorOverride("font_color", StoneUi.Amber);
+        repoLink.AddThemeColorOverride("font_hover_color", StoneUi.Ivory);
+        repoLink.AddThemeColorOverride("font_pressed_color", StoneUi.Ivory);
+        repoLink.AddThemeColorOverride("font_focus_color", StoneUi.Ivory);
+        var linkHover = new StyleBoxFlat
+        {
+            BgColor = new Color(0, 0, 0, 0),
+            BorderColor = StoneUi.Amber,
+            BorderWidthBottom = 1,
+            ContentMarginLeft = 4,
+            ContentMarginRight = 4
+        };
+        repoLink.AddThemeStyleboxOverride("normal", StoneUi.EmptyStyle);
+        repoLink.AddThemeStyleboxOverride("hover", linkHover);
+        repoLink.AddThemeStyleboxOverride("pressed", linkHover);
+        repoLink.AddThemeStyleboxOverride("focus", linkHover);
+        repoLink.Pressed += () => OS.ShellOpen(TitleMenu.ProjectRepoUrl);
+
+        var versionLbl = StoneUi.Body(panel, UpdateChecker.CurrentVersionLabel, linkX - 144, 13, 124, 28, 12,
+            StoneUi.Ivory, wrap: false, align: HorizontalAlignment.Right, valign: VerticalAlignment.Center, translate: false);
+        versionLbl.Name = "InfoVersionLabel";
+        StoneUi.Body(panel, "·", linkX - 16, 13, 12, 28, 12,
+            StoneUi.Muted, wrap: false, align: HorizontalAlignment.Center, valign: VerticalAlignment.Center, translate: false);
 
         var b = _preferences.Bindings;
         string moveStr = $"{b.PrimaryLabel(BindAction.MoveForward)}{b.PrimaryLabel(BindAction.StrafeLeft)}{b.PrimaryLabel(BindAction.MoveBack)}{b.PrimaryLabel(BindAction.StrafeRight)}";
@@ -434,46 +476,106 @@ public partial class Expedition
             StoneUi.Body(listWell, keys[i].Command, x + 170, y, colW - 174, rowH - 2, 12, StoneUi.Ivory, wrap: false);
         }
 
+        int footBtnX = 18;
         if (dev)
-            StoneUi.BarButton(panel, "Console   F11", 18, ph - 56, 164, 38, OpenConsole);
-        StoneUi.BarButton(panel, "Keybindings", dev ? 192 : 18, ph - 56, 164, 38, () => OpenOptions(initialTab: 2), name: "OpenKeybindings", accent: true);
+        {
+            StoneUi.BarButton(panel, "Console   F11", footBtnX, ph - 56, 142, 38, OpenConsole);
+            footBtnX += 150;
+        }
+        int kbW = dev ? 148 : 160;
+        StoneUi.BarButton(panel, "Keybindings", footBtnX, ph - 56, kbW, 38, () => OpenOptions(initialTab: 2), name: "OpenKeybindings", accent: true);
+        footBtnX += kbW + 8;
 
-        const int linkFontSize = 12;
-        var repoLink = new Button
+        int updW = 176;
+        Button? updateBtn = null;
+        Button? statusBtn = null;
+        string openReleaseUrl = "";
+
+        void ApplyInfoUpdateState(UpdateCheckResult? result, bool checking)
         {
-            Name = "InfoGithubLink",
-            Text = TitleMenu.ProjectRepoLabel,
+            if (updateBtn == null || statusBtn == null ||
+                !GodotObject.IsInstanceValid(updateBtn) || !GodotObject.IsInstanceValid(statusBtn))
+                return;
+            updateBtn.Disabled = checking;
+            updateBtn.Text = checking ? GameText.T("Checking…") : GameText.T("Check for updates");
+
+            if (checking || result == null)
+            {
+                statusBtn.Visible = false;
+                statusBtn.Disabled = true;
+                statusBtn.Text = "";
+                openReleaseUrl = "";
+                return;
+            }
+
+            statusBtn.Visible = true;
+            if (result.Status == UpdateStatus.UpdateAvailable)
+            {
+                string msg = GameText.F($"Update available: {result.LatestTag} — Open");
+                statusBtn.Text = msg;
+                statusBtn.Disabled = false;
+                statusBtn.MouseDefaultCursorShape = CursorShape.PointingHand;
+                statusBtn.TooltipText = GameText.F($"Open release {result.LatestTag} on GitHub");
+                statusBtn.AddThemeColorOverride("font_color", StoneUi.Amber);
+                statusBtn.AddThemeColorOverride("font_hover_color", StoneUi.Ivory);
+                statusBtn.AddThemeColorOverride("font_pressed_color", StoneUi.Ivory);
+                openReleaseUrl = result.ReleaseUrl;
+            }
+            else if (result.Status == UpdateStatus.UpToDate)
+            {
+                string msg = GameText.F($"Up to date (v{UpdateChecker.CurrentVersion})");
+                statusBtn.Text = msg;
+                statusBtn.Disabled = true;
+                statusBtn.MouseDefaultCursorShape = CursorShape.Arrow;
+                statusBtn.TooltipText = msg;
+                statusBtn.AddThemeColorOverride("font_disabled_color", StoneUi.Good);
+                openReleaseUrl = "";
+            }
+            else
+            {
+                string msg = GameText.T("Could not check for updates");
+                statusBtn.Text = msg;
+                statusBtn.Disabled = true;
+                statusBtn.MouseDefaultCursorShape = CursorShape.Arrow;
+                statusBtn.TooltipText = msg;
+                statusBtn.AddThemeColorOverride("font_disabled_color", new Color("#e0b868"));
+                openReleaseUrl = "";
+            }
+        }
+
+        updateBtn = StoneUi.BarButton(panel, "Check for updates", footBtnX, ph - 56, updW, 38, () =>
+        {
+            if (UpdateChecker.IsChecking) return;
+            ApplyInfoUpdateState(null, checking: true);
+            UpdateChecker.CheckAsync(panel, res =>
+            {
+                _infoUpdateResult = res;
+                ApplyInfoUpdateState(res, checking: false);
+            });
+        }, name: "InfoCheckUpdates", tip: "Check GitHub for a newer release", fontSize: 12);
+
+        int statusX = footBtnX + updW + 10;
+        int statusW = Math.Max(120, pw - 108 - statusX);
+        statusBtn = Put(panel, new Button
+        {
+            Name = "InfoUpdateStatus",
+            Text = "",
+            Visible = false,
+            Disabled = true,
+            ClipText = true,
             FocusMode = FocusModeEnum.None,
-            MouseDefaultCursorShape = CursorShape.PointingHand,
-            Alignment = HorizontalAlignment.Right,
-            TooltipText = TitleMenu.ProjectRepoUrl
-        };
-        panel.AddChild(repoLink);
-        repoLink.AddThemeFontSizeOverride("font_size", linkFontSize);
-        int linkW = Math.Max(316, Mathf.CeilToInt(repoLink.GetThemeFont("font").GetStringSize(TitleMenu.ProjectRepoLabel, HorizontalAlignment.Left, -1, linkFontSize).X) + 18);
-        int footerLeftEnd = (dev ? 192 : 18) + 164 + 12;
-        bool linkInFooter = pw - 98 - 14 - footerLeftEnd >= linkW;
-        int linkX = linkInFooter ? pw - 114 - linkW : pw - 20 - linkW;
-        int linkY = linkInFooter ? ph - 51 : 13;
-        repoLink.Position = new Vector2(linkX, linkY);
-        repoLink.Size = new Vector2(linkW, 28);
-        repoLink.AddThemeColorOverride("font_color", StoneUi.Amber);
-        repoLink.AddThemeColorOverride("font_hover_color", StoneUi.Ivory);
-        repoLink.AddThemeColorOverride("font_pressed_color", StoneUi.Ivory);
-        repoLink.AddThemeColorOverride("font_focus_color", StoneUi.Ivory);
-        var linkHover = new StyleBoxFlat
-        {
-            BgColor = new Color(0, 0, 0, 0),
-            BorderColor = StoneUi.Amber,
-            BorderWidthBottom = 1,
-            ContentMarginLeft = 4,
-            ContentMarginRight = 4
-        };
-        repoLink.AddThemeStyleboxOverride("normal", StoneUi.EmptyStyle);
-        repoLink.AddThemeStyleboxOverride("hover", linkHover);
-        repoLink.AddThemeStyleboxOverride("pressed", linkHover);
-        repoLink.AddThemeStyleboxOverride("focus", linkHover);
-        repoLink.Pressed += () => OS.ShellOpen(TitleMenu.ProjectRepoUrl);
+            Alignment = HorizontalAlignment.Left,
+            MouseDefaultCursorShape = CursorShape.Arrow
+        }, statusX, ph - 52, statusW, 30);
+        statusBtn.AddThemeFontSizeOverride("font_size", 12);
+        statusBtn.AddThemeStyleboxOverride("normal", StoneUi.EmptyStyle);
+        statusBtn.AddThemeStyleboxOverride("disabled", StoneUi.EmptyStyle);
+        statusBtn.AddThemeStyleboxOverride("hover", linkHover);
+        statusBtn.AddThemeStyleboxOverride("pressed", linkHover);
+        statusBtn.AddThemeStyleboxOverride("focus", StoneUi.EmptyStyle);
+        statusBtn.Pressed += () => { if (!string.IsNullOrEmpty(openReleaseUrl)) UpdateChecker.OpenReleaseUrl(openReleaseUrl); };
+
+        ApplyInfoUpdateState(_infoUpdateResult, UpdateChecker.IsChecking);
 
         StoneUi.ActionTile(panel, pw - 98, ph - 64, 80, 52, StoneUi.UiIcon("exit"),
             "Return", ReturnFromMenuPage, hover, name: "Leave", shortcut: "Esc");

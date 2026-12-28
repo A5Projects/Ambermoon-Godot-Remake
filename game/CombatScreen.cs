@@ -45,6 +45,28 @@ public partial class Expedition
         AppendCombatLog(beat.Text, isHeader: false, isWarning: warn);
     }
 
+    (int Id, string Name, int OldLevel, int NewLevel)[] PreviewVictoryLevelUps(CombatBattle battle)
+    {
+        if (battle.Outcome != CombatOutcome.Victory || battle.Experience <= 0) return [];
+        int survivors = battle.Units.Count(u => !u.Enemy && u.Alive && u.Source.Growth!.Race <= 8);
+        if (survivors <= 0) return [];
+        int share = battle.Experience / survivors;
+        if (share <= 0) return [];
+        var list = new List<(int, string, int, int)>();
+        foreach (var member in battle.Units.Where(u => !u.Enemy && u.Alive && u.Source.Growth!.Race <= 8))
+        {
+            var d = Journal.Vitals.Development(member.Id);
+            var g = CombatBattle.Profiles[member.Id].Growth!;
+            int newXp = (int)Math.Clamp((long)d.Experience + share, 0, int.MaxValue);
+            int nextLvl = d.Level;
+            while (nextLvl < 50 && newXp >= g.Factor * (nextLvl + 1) * (nextLvl + 2) / 2)
+                nextLvl++;
+            if (nextLvl > d.Level)
+                list.Add((member.Id, member.Name, d.Level, nextLvl));
+        }
+        return [.. list];
+    }
+
     void LogCombatOutcomeIfEnded(CombatBattle battle)
     {
         if (_outcomeLogged || battle.Outcome == CombatOutcome.Ongoing) return;
@@ -53,6 +75,12 @@ public partial class Expedition
         {
             case CombatOutcome.Victory:
                 AppendCombatLog(GameText.F($"{battle.Experience} experience. Press OK to search the fallen."), isHeader: true);
+                var lvlUps = PreviewVictoryLevelUps(battle);
+                if (lvlUps.Length > 0)
+                {
+                    string summary = string.Join(", ", lvlUps.Select(u => $"{u.Name} ({u.OldLevel} → {u.NewLevel})"));
+                    AppendCombatLog(GameText.F($"★ Level up: {summary}!"), isHeader: true);
+                }
                 break;
             case CombatOutcome.Defeat:
                 AppendCombatLog(GameText.T("Your party fell. Press OK to continue or open Settings to load."), isWarning: true);
@@ -193,6 +221,7 @@ public partial class Expedition
         AbandonCombat();
         ClosePage();
         finish?.Invoke(outcome);
+        TryShowPendingLevelUps();
     }
 
     internal void WinCombat()
@@ -813,7 +842,35 @@ public partial class Expedition
         {
             if (_combatLog.Count == 0 && battle.Outcome != CombatOutcome.Ongoing)
                 LogCombatOutcomeIfEnded(battle);
-            DrawRollingLog(areaY, areaH);
+            int logTop = areaY;
+            int logHeight = areaH;
+            if (beat == null && battle.Outcome == CombatOutcome.Victory)
+            {
+                var lvlUps = PreviewVictoryLevelUps(battle);
+                if (lvlUps.Length > 0)
+                {
+                    const int bannerH = 42;
+                    var banner = new Panel { Name = "CombatVictoryLevelUpBanner", MouseFilter = MouseFilterEnum.Stop };
+                    var bst = new StyleBoxFlat
+                    {
+                        BgColor = new Color(0.24f, 0.19f, 0.07f, 0.96f),
+                        BorderColor = StoneUi.Amber,
+                        CornerRadiusTopLeft = 4, CornerRadiusTopRight = 4, CornerRadiusBottomLeft = 4, CornerRadiusBottomRight = 4
+                    };
+                    bst.SetBorderWidthAll(1);
+                    banner.AddThemeStyleboxOverride("panel", bst);
+                    string names = string.Join(", ", lvlUps.Select(u => $"{u.Name} ({u.OldLevel} → {u.NewLevel})"));
+                    banner.TooltipText = $"{GameText.T("Level up!")} {names}";
+                    Put(panel, banner, 14, areaY, areaW, bannerH);
+                    StoneUi.Body(banner, GameText.T("★ LEVEL UP!"), 8, 2, areaW - 16, 17, 12, StoneUi.Amber, wrap: false, translate: false);
+                    var subLbl = StoneUi.Body(banner, names, 8, 20, areaW - 16, 18, 11, StoneUi.Ivory, wrap: false, translate: false);
+                    subLbl.ClipText = true;
+                    subLbl.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+                    logTop = areaY + bannerH + 6;
+                    logHeight = Math.Max(60, areaH - bannerH - 6);
+                }
+            }
+            DrawRollingLog(logTop, logHeight);
         }
         else
         {

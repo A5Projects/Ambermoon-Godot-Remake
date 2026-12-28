@@ -47,12 +47,12 @@ public partial class RouteCheck
         await SnapWindow("ui-spannenberg-hud-statue");
         q.Party.Elapsed = 0;
 
-        // 2. Advanced balance benchmark: carry weight 2x, gold 1g, food 25g, spell prices
+        // 2. Advanced balance benchmark: difficulty-scaled carry weight, edition gold/food weights, spell prices
         int heroStr = q.Vitals.Attribute(1, 0);
-        int expectedLimit = heroStr * (CampaignEdition.Advanced ? 2000 : 1000) + 999;
+        int expectedLimit = heroStr * Items.CarryGramsPerStrengthFor(g.CurrentDifficulty) + 999;
         Check(q.Vitals.WeightLimitOf(1) == expectedLimit && Items.GoldWeight == (CampaignEdition.Advanced ? 1 : 5) &&
               Items.FoodWeight == (CampaignEdition.Advanced ? 25 : 250),
-            $"Carry limit ({expectedLimit} g), gold weight ({Items.GoldWeight} g), food weight ({Items.FoodWeight} g) match edition rules.");
+            $"Carry limit ({expectedLimit} g for {g.CurrentDifficulty}), gold weight ({Items.GoldWeight} g), food weight ({Items.FoodWeight} g) match difficulty and edition rules.");
         if (CampaignEdition.Advanced)
         {
             Check(CombatBattle.Spellbook[105].Cost == 8 && CombatBattle.Spellbook[113].Cost == 25,
@@ -1664,6 +1664,257 @@ public partial class RouteCheck
         // Restore party vitals cleanly
         q.Vitals.Restore(savedVitals);
         g.SelectMember(1);
+        g.RefreshParty();
+
+        // 29. Settings -> Gameplay difficulty labels (Story / Normal / Hard, DE: Story / Normal / Schwer),
+        //     live summary & immediate carry-weight scaling + celebratory Dusk Stone Level-Up dialog (Hero 15->16 APR 1->2!)
+        var savedDiff = g.CurrentDifficulty;
+        int heroStr29 = q.Vitals.Attribute(1, 0);
+        await Tap(Key.F10);
+        await Frames(2);
+        Check(g.Page == "options", "F10 opens Settings overlay for Gameplay difficulty check.");
+        var settingsVer = Visible<Label>("SettingsVersionLabel");
+        Check(settingsVer.Text == UpdateChecker.CurrentVersionLabel,
+            $"Settings header displays version label '{settingsVer.Text}'.");
+        await ClickControl(Visible<Button>("GameplaySettings"));
+        await Frames(2);
+
+        void AssertDifficultyState(CombatDifficulty expectedDiff, string labelKey, string summaryKey, int expectedPerStr)
+        {
+            var valLbl = Visible<Label>("CombatdifficultyValue");
+            var sumLbl = Visible<Label>("DifficultySummary");
+            int expectedCap = heroStr29 * expectedPerStr + 999;
+            Check(g.CurrentDifficulty == expectedDiff
+                && valLbl.Text == GameText.T(labelKey)
+                && sumLbl.Text == GameText.T(summaryKey)
+                && q.Vitals.WeightLimitOf(1) == expectedCap,
+                $"Difficulty {expectedDiff}: label='{valLbl.Text}', summary='{sumLbl.Text}', carry={q.Vitals.WeightLimitOf(1)}g (expected {expectedCap}g).");
+        }
+
+        // Cycle to Story -> Normal -> Hard (capturing Hard since it has the longest localized summary line)
+        while (g.CurrentDifficulty != CombatDifficulty.Story)
+            await ClickControl(Visible<Button>("CombatdifficultyNext"));
+        AssertDifficultyState(CombatDifficulty.Story, "Story",
+            "Weak enemies · 0% weapon break & spell fail · 2.0 kg/STR carry limit.", 2000);
+        await ClickControl(Visible<Button>("CombatdifficultyNext"));
+        AssertDifficultyState(CombatDifficulty.Original, "Normal",
+            "Base enemies · Low miss & break chance · Half spell fail · 1.0 kg/STR carry.", 1000);
+        await ClickControl(Visible<Button>("CombatdifficultyNext"));
+        AssertDifficultyState(CombatDifficulty.Hard, "Hard",
+            "Stronger enemies (+25%) · Higher miss, break & classic spell fail · 0.5 kg/STR.", 500);
+        await SnapWindow("ui-settings-difficulty");
+
+        while (g.CurrentDifficulty != savedDiff)
+            await ClickControl(Visible<Button>("CombatdifficultyNext"));
+        await Tap(Key.Escape);
+        await Frames(2);
+        Check(g.Page == "", "Closing Settings restores exploration cleanly after difficulty check.");
+
+        // 29b. Prominent Dusk Stone Level-Up dialog (Hero 15 -> 16 APR 1 -> 2! + multi-companion cards + deferred overlay pop)
+        var savedVitals29 = q.Vitals.Capture();
+        bool savedSuppress = g.SuppressAutoLevelUpPopup;
+        int heroTo15 = Math.Max(0, 15 - q.Vitals.Level(1));
+        if (heroTo15 > 0) q.Vitals.Reward(1, "Level", "Increase", 0, heroTo15, false);
+        q.Vitals.ClearPendingLevelUps();
+        Check(q.Vitals.Level(1) == 15 && q.Vitals.Development(1).Apr == 1,
+            $"Hero prepared at Level {q.Vitals.Level(1)} with APR {q.Vitals.Development(1).Apr} before 15 -> 16 milestone.");
+
+        g.SuppressAutoLevelUpPopup = false;
+        int egilOldLvl = q.Vitals.Level(8);
+        int nelvinOldLvl = q.Vitals.Level(10);
+        q.Vitals.Reward(1, "Level", "Increase", 0, 1, false);
+        q.Vitals.Reward(8, "Level", "Increase", 0, 1, false);
+        q.Vitals.Reward(10, "Level", "Increase", 0, 1, false);
+        await Frames(3);
+
+        Check(g.Page == "level-up" && !q.Vitals.HasPendingLevelUps,
+            "Pending level-ups automatically open the celebratory Dusk Stone Level-Up dialog during exploration.");
+        Check(Visible<Label>("LevelUpHeading").Text == GameText.T("Level up!")
+            && Visible<Label>("LevelUpRank1").Text == GameText.F($"Level {15} → {16}")
+            && Visible<Label>("LevelUpRank8").Text == GameText.F($"Level {egilOldLvl} → {egilOldLvl + 1}")
+            && Visible<Label>("LevelUpRank10").Text == GameText.F($"Level {nelvinOldLvl} → {nelvinOldLvl + 1}"),
+            "Level-Up dialog displays localized heading and level transitions for all three companions.");
+        var aprPanel = Visible<Control>("LevelUpApr1");
+        var aprLbl = aprPanel.GetChildren().OfType<Label>().Single();
+        Check(aprLbl.Text == GameText.F($"★ Attacks per round: {1} → {2}!"),
+            $"Hero 15 -> 16 displays golden APR milestone banner ('{aprLbl.Text}').");
+        Check(Visible<Control>("GainHp1") != null && Visible<Control>("GainSp1") != null
+            && Visible<Control>("GainSlp1") != null && Visible<Control>("GainTp1") != null
+            && Visible<Control>("GainHp8") != null && Visible<Control>("GainTp8") != null
+            && !g.FindChildren("GainSp8", "", true, false).Any()
+            && !g.FindChildren("GainSlp8", "", true, false).Any(),
+            "Level-Up cards show exact +HP/+SP/+SLP/+TP chips for casters and omit SP/SLP for non-casters like Egil.");
+        await SnapWindow("ui-level-up");
+
+        await ClickControl(Visible<Button>("LevelUpContinue"));
+        await Frames(2);
+        Check(g.Page == "" && !q.Vitals.HasPendingLevelUps, "Continue button dismisses Level-Up dialog cleanly.");
+
+        // Deferred pop when XP/Level arrives while another overlay (e.g. Inventory/Conversation) is open
+        await TapAlt(Key.Key1);
+        await Frames(2);
+        Check(g.Page == "inventory", "Open Inventory before testing deferred Level-Up popup.");
+        q.Vitals.Reward(1, "Level", "Increase", 0, 1, false);
+        await Frames(2);
+        Check(g.Page == "inventory" && q.Vitals.HasPendingLevelUps,
+            "Level-up stays queued without interrupting an active overlay.");
+        await Tap(Key.Escape);
+        await Frames(2);
+        Check(g.Page == "level-up" && !q.Vitals.HasPendingLevelUps,
+            "Closing the active overlay immediately pops the queued Level-Up dialog.");
+        await Tap(Key.Space);
+        await Frames(2);
+        Check(g.Page == "", "Space dismisses the Level-Up dialog cleanly.");
+        q.Vitals.Reward(1, "Level", "Increase", 0, 1, false);
+        await Frames(3);
+        Check(g.Page == "level-up", "Another level-up re-opens the Level-Up dialog cleanly.");
+        await Tap(Key.Escape);
+        await Frames(2);
+        Check(g.Page == "", "Escape dismisses the Level-Up dialog cleanly.");
+
+        g.SuppressAutoLevelUpPopup = savedSuppress;
+        q.Vitals.Restore(savedVitals29);
+        q.Vitals.ClearPendingLevelUps();
+        g.SelectMember(1);
+        g.RefreshParty();
+
+        // 30. Companion Dismissal Confirmation with Cancel button (#3) + Magic Shop Full Item Details & Magic Effects (#4)
+        var savedVitals30 = q.Vitals.Capture();
+        bool hadNelvin30 = q.Party.Contains(10);
+        if (!hadNelvin30) q.Party.Join(10);
+        var nelvinInv30 = q.Vitals.InventoryFor(10);
+        nelvinInv30.Bag[0] = new InventorySlot(212, 3, 1, 0);
+        nelvinInv30.SaveMemberItems();
+        var nelvinBagBefore = q.Vitals.ReadSlots(10).ToArray();
+        var nelvinWornBefore = q.Vitals.InventoryFor(10).Worn.ToArray();
+        var nelvinVitalBefore = q.Vitals.Current(10);
+        int nelvinPosBefore = q.Party.Members.ToList().IndexOf(10);
+        g.RefreshParty();
+
+        g.TalkTo(-10);
+        await Frames(2);
+        Check(g.Page == "greeting", "Opened conversation with companion Nelvin.");
+        await ClickControl(Visible<Button>("JoinLeave"));
+        await Frames(2);
+        var cancelDismissBtn = Visible<Button>("ConversationCancel");
+        var confirmDismissBtn = Visible<Button>("ConversationPrimary");
+        Check(g.Page == "party-reply" && q.Party.Contains(10)
+            && cancelDismissBtn.Text == GameText.T("Cancel   Esc")
+            && confirmDismissBtn.Text == GameText.T("Dismiss") + "   ↵",
+            $"Companion dismiss confirmation shows both '{cancelDismissBtn.Text}' and '{confirmDismissBtn.Text}' before committing.");
+        await SnapWindow("ui-companion-dismiss-confirm");
+
+        // Cancel button returns to live conversation with Nelvin untouched
+        await ClickControl(cancelDismissBtn);
+        await Frames(2);
+        Check(g.Page == "greeting" && q.Party.Contains(10)
+            && q.Party.Members.ToList().IndexOf(10) == nelvinPosBefore
+            && q.Vitals.Current(10).Hp == nelvinVitalBefore.Hp
+            && q.Vitals.ReadSlots(10).SequenceEqual(nelvinBagBefore)
+            && q.Vitals.InventoryFor(10).Worn.SequenceEqual(nelvinWornBefore),
+            "Clicking Cancel returns to Nelvin's conversation with party membership, bag, worn gear, and vitals intact.");
+
+        // Escape also aborts dismissal safely
+        await ClickControl(Visible<Button>("JoinLeave"));
+        await Frames(2);
+        await Tap(Key.Escape);
+        await Frames(2);
+        Check(g.Page == "" && q.Party.Contains(10) && q.Vitals.ReadSlots(10).SequenceEqual(nelvinBagBefore),
+            "Pressing Escape aborts dismissal safely and preserves Nelvin in the party.");
+
+        // Confirm Dismiss cleanly removes Nelvin
+        g.TalkTo(-10);
+        await Frames(2);
+        await ClickControl(Visible<Button>("JoinLeave"));
+        await Frames(2);
+        await ClickControl(Visible<Button>("ConversationPrimary"));
+        await Frames(2);
+        Check(g.Page == "" && !q.Party.Contains(10),
+            "Clicking Dismiss commits removal and dismisses Nelvin cleanly.");
+        if (hadNelvin30) q.Party.Join(10);
+        q.Vitals.Restore(savedVitals30);
+        g.RefreshParty();
+
+        // 30b. Magic Shop / Trader full item details & magic effects (Theresa's Jewelry Shop store 9 + Sell unidentified vs identified + Library store 2)
+        var savedHeroBag30 = pack.Bag.ToArray();
+        pack.Bag[0] = new InventorySlot(310, 1, 0, 3); // Unidentified Moon Amulet (Flags=0)
+        pack.Bag[1] = new InventorySlot(310, 1, 1, 3); // Identified Moon Amulet (Flags=1)
+        pack.Bag[2] = new InventorySlot(212, 2, 0, 0); // Healing Potion II
+        pack.Bag[3] = new InventorySlot(173, 1, 1, 20); // Identified Knight's Armour (M-DEF +2, AntiM +5, Use magic +25, Attack -8)
+        pack.SaveMemberItems();
+        g.SelectMember(1);
+        g.RefreshParty();
+
+        var openTrader30 = typeof(Expedition).GetMethod("OpenTrader", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        openTrader30.Invoke(g, new object[] { 9 }); // Theresa's Jewelry Shop
+        await Frames(3);
+        Check(g.Page == "trader", "Opened Theresa's Jewelry Shop (store 9).");
+        int moonSlot = Array.FindIndex(pack.Store(9), s => s.Id == 310);
+        Check(moonSlot >= 0, $"Located Moon Amulet in Theresa's stock at slot {moonSlot}.");
+        await ClickControl(Visible<Button>("Stock" + moonSlot));
+        await Frames(2);
+        var moonMeta = Visible<Label>("TradeItemMeta").Text;
+        var moonStats = Visible<Label>("TradeItemStats").Text;
+        var moonSpell = Visible<Label>("TradeItemSpell").Text;
+        var moonClasses = Visible<Label>("TradeItemClasses").Text;
+        string alchGlobeName = Items.Title(CombatBattle.Spellbook[53].Name);
+        Check(moonMeta.Contains(GameText.T("Amulet")) && moonMeta.Contains("120 g") && !moonMeta.Contains(GameText.T("Unidentified"))
+            && moonStats.Contains(GameText.T("HP")) && moonStats.Contains("+25")
+            && moonStats.Contains("SP +25") && moonStats.Contains(GameText.T("Cha")) && moonStats.Contains("+30")
+            && moonStats.Contains(GameText.T("Attack")) && moonStats.Contains("+15")
+            && moonSpell.Contains(GameText.T("Spell")) && moonSpell.Contains(alchGlobeName)
+            && moonSpell.Contains(GameText.T("Alchemistic")) && moonSpell.Contains("3/3")
+            && moonClasses.Contains(GameText.T("Classes")),
+            $"Theresa's Moon Amulet shows full stats, bonuses, spell & classes: meta='{moonMeta}' | stats='{moonStats}' | spell='{moonSpell}' | classes='{moonClasses}'.");
+        await SnapWindow("ui-trader-moon-amulet");
+
+        // Check Ring of Strength (slot 0, item 302) shows Str +20 & 1 finger
+        await ClickControl(Visible<Button>("Stock0"));
+        await Frames(2);
+        var ringStats = Visible<Label>("TradeItemStats").Text;
+        Check(ringStats.Contains(GameText.T("Str")) && ringStats.Contains("+20") && ringStats.Contains(GameText.T("1 finger")),
+            $"Ring of Strength in Theresa's shop displays attribute bonus & fingers ('{ringStats}').");
+
+        // Sell mode: unidentified Moon Amulet hides magic properties while identified Moon Amulet & Knight's Armour reveal all stats & penalties
+        await ClickControl(Visible<Button>("Pack0"));
+        await Frames(2);
+        var unidMeta = Visible<Label>("TradeItemMeta").Text;
+        var unidSpell = Visible<Label>("TradeItemSpell").Text;
+        bool unidHasStats = g.FindChildren("TradeItemStats", "", true, false).OfType<Control>().Any(c => c.IsVisibleInTree());
+        Check(unidMeta.Contains(GameText.T("Unidentified"))
+            && unidSpell == GameText.T("Unidentified — magic properties hidden")
+            && !unidHasStats,
+            $"Unidentified Moon Amulet in Sell mode hides unrevealed magic bonuses/spell ('{unidMeta}' | '{unidSpell}').");
+
+        await ClickControl(Visible<Button>("Stock1")); // Identified Moon Amulet in pack
+        await Frames(2);
+        Check(Visible<Label>("TradeItemStats").Text.Contains("+25") && Visible<Label>("TradeItemSpell").Text.Contains(alchGlobeName),
+            "Identified Moon Amulet in Sell mode reveals its full magic stats and spell.");
+
+        await ClickControl(Visible<Button>("Stock2")); // Healing Potion II
+        await Frames(2);
+        Check(Visible<Label>("TradeItemSpell").Text.Contains(Items.Title(CombatBattle.Spellbook[PartyVitals.ItemSpell(Items.Get(212))].Name)),
+            $"Healing Potion II in Sell mode displays its potion effect ('{Visible<Label>("TradeItemSpell").Text}').");
+
+        await ClickControl(Visible<Button>("Stock3")); // Identified Knight's Armour (M-DEF +2, AntiM +5, Use magic +25, Attack -8)
+        await Frames(2);
+        var armorStats = Visible<Label>("TradeItemStats").Text;
+        Check(armorStats.Contains("-8") && armorStats.Contains("+2") && armorStats.Contains("+25"),
+            $"Knight's Armour displays magic defense, bonuses, and skill penalty ('{armorStats}').");
+        await Tap(Key.Escape);
+        await Frames(2);
+
+        // Library (store 2): Spell Scroll shows spell school & SLP cost
+        openTrader30.Invoke(g, new object[] { 2 });
+        await Frames(3);
+        var scrollSpell = Visible<Label>("TradeItemSpell").Text;
+        Check(g.Page == "trader" && scrollSpell.Contains("SLP") && scrollSpell.Contains(GameText.T("Healing")),
+            $"Healer's Library spell scroll displays school and SLP cost ('{scrollSpell}').");
+        await Tap(Key.Escape);
+        await Frames(2);
+
+        Array.Copy(savedHeroBag30, pack.Bag, savedHeroBag30.Length);
+        pack.SaveMemberItems();
         g.RefreshParty();
     }
 }

@@ -342,32 +342,66 @@ internal sealed class TradeScreen
             : "Party gold";
         StoneUi.CounterChip(infoPanel, "gold", shownGold, infoW - 224, 10, 102, 28, StoneUi.Ivory, goldTip);
         StoneUi.CounterChip(infoPanel, "rations", _state.Food, infoW - 116, 10, 100, 28, StoneUi.Sage, "Party rations");
-        StoneUi.Rule(infoPanel, 16, 44, infoW - 32);
+        StoneUi.Rule(infoPanel, 16, 43, infoW - 32);
 
-        // Selected item inspection well
-        var inspectWell = StoneUi.Well(infoPanel, 16, 52, infoW - 32, 82);
+        // Selected item inspection well (shares full item-detail formatting with InventoryScreen)
+        var inspectWell = StoneUi.Well(infoPanel, 16, 48, infoW - 32, 118);
         var selected = Selected;
         if (!selected.Empty)
         {
             var item = Items.Get(selected.Id);
-            var iconWell = StoneUi.Well(inspectWell, 10, 11, 60, 60);
+            var iconWell = StoneUi.Well(inspectWell, 10, 10, 60, 60);
             InventorySurface.Image(iconWell, InventorySurface.Icon(item.GraphicIndex), 6, 6, 48, 48);
-            StoneUi.Heading(inspectWell, item.Title, 80, 10, infoW - 220, 22, 13, StoneUi.Ivory, translate: false);
+            StoneUi.Heading(inspectWell, item.Title, 80, 7, infoW - 224, 22, 13, StoneUi.Ivory, translate: false);
 
             int unitPrice = _buy ? item.Price : InventoryState.SellPrice(selected.Id, ActiveCharisma);
             if (!_chest)
             {
                 string priceTag = $"{unitPrice} G";
-                StoneUi.Heading(inspectWell, priceTag, infoW - 134, 10, 92, 22, 12,
+                StoneUi.Heading(inspectWell, priceTag, infoW - 144, 7, 100, 22, 12,
                     _buy ? StoneUi.Amber : StoneUi.Good, HorizontalAlignment.Right, translate: false);
             }
 
-            string itemInfo = GameText.F($"{item.Kind}   ·   {item.Weight} g");
-            if (item.Damage != 0 || item.Defense != 0)
-                itemInfo += GameText.F($"   ·   Attack {item.Damage} / Defence {item.Defense}");
-            if (item.MaxCharges > 0 && item.SpellIndex > 0)
-                itemInfo += $"   ·   {selected.Charges}/{item.MaxCharges}";
-            StoneUi.Body(inspectWell, itemInfo, 80, 36, infoW - 124, 40, 12, StoneUi.Muted, translate: false);
+            bool buyShopItem = !_chest && _buy;
+            var details = InventoryScreen.DescribeItem(item, selected, _recipient.Owner,
+                treatAsIdentified: buyShopItem, hideUnidentifiedMagic: !buyShopItem, includePrice: false);
+
+            var detailScroll = Interface.Put(inspectWell, new ScrollContainer
+            {
+                Name = "TradeItemScroll",
+                HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+                VerticalScrollMode = ScrollContainer.ScrollMode.Auto
+            }, 80, 30, infoW - 122, 84);
+            StoneUi.StyleScrollBar(detailScroll);
+            var detailStack = new VBoxContainer { Name = "TradeItemDetails", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            detailStack.AddThemeConstantOverride("separation", 2);
+            detailScroll.AddChild(detailStack);
+
+            void AddDetailLine(string name, string text, int fontSize, Color color)
+            {
+                var lbl = new Label
+                {
+                    Name = name,
+                    Text = text,
+                    AutowrapMode = TextServer.AutowrapMode.WordSmart,
+                    SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+                    MouseFilter = Control.MouseFilterEnum.Ignore
+                };
+                lbl.AddThemeFontSizeOverride("font_size", fontSize);
+                lbl.AddThemeColorOverride("font_color", color);
+                lbl.AddThemeConstantOverride("line_spacing", 1);
+                detailStack.AddChild(lbl);
+            }
+
+            string metaText = details.FlagsLine.Length > 0 ? $"{details.MetaLine}  ·  {details.FlagsLine}" : details.MetaLine;
+            bool warnFlag = (selected.Flags & 6) != 0;
+            AddDetailLine("TradeItemMeta", metaText, 12, warnFlag ? StoneUi.Warn : StoneUi.Muted);
+            if (details.StatsLine.Length > 0)
+                AddDetailLine("TradeItemStats", details.StatsLine, 12, StoneUi.Ivory);
+            if (details.SpellLine.Length > 0)
+                AddDetailLine("TradeItemSpell", details.SpellLine, 12, details.SpellColor);
+            if (details.ClassesLine.Length > 0)
+                AddDetailLine("TradeItemClasses", details.ClassesLine, 11, details.OwnerEligible ? StoneUi.Sage : StoneUi.Warn);
         }
         else
         {
@@ -375,7 +409,7 @@ internal sealed class TradeScreen
                 ? "Select an item to take or put in chest, or drag between panels and portraits."
                 : _buy ? "Select an item from the shelves, or click an item in your pack to sell it."
                 : "Select an item from your pack, or click a merchant item to buy.",
-                14, 20, infoW - 60, 48, 13, StoneUi.Muted);
+                14, 34, infoW - 60, 56, 13, StoneUi.Muted);
         }
 
         // Recipient + load row (preserves LootRecipient Name!)
@@ -385,7 +419,7 @@ internal sealed class TradeScreen
                 ? GameText.F($"Receiving  ·  {_recipient.Owner.Title}")
                 : GameText.F($"Storing from  ·  {_recipient.Owner.Title}"))
             : GameText.F($"Trading  ·  {_recipient.Owner.Title}");
-        var recLbl = StoneUi.Body(infoPanel, who + "   ·   " + load, 16, 142, infoW - 32, 22, 13, StoneUi.Amber, wrap: false, translate: false);
+        var recLbl = StoneUi.Body(infoPanel, who + "   ·   " + load, 16, 171, infoW - 32, 20, 12, StoneUi.Amber, wrap: false, translate: false);
         recLbl.Name = "LootRecipient";
 
         // Status message line
@@ -395,8 +429,9 @@ internal sealed class TradeScreen
                 ? GameText.F($"{GameText.T(_spoils == null ? "In chest" : "Battle spoils")}   ·   {chest!.Gold} gold   ·   {chest.Food} rations")
                 : _buy ? "Choose an item and quantity. Click any portrait on the left to switch companions."
                 : "The trader buys undamaged goods of value. Switch portraits on the left without leaving Sell mode.";
-        StoneUi.Body(infoPanel, status, 16, 168, infoW - 32, 46, 13,
+        var statusLbl = StoneUi.Body(infoPanel, status, 16, 192, infoW - 32, 28, 12,
             _message.Length > 0 ? StoneUi.Ivory : StoneUi.Muted, translate: true);
+        statusLbl.AddThemeConstantOverride("line_spacing", 1);
 
         // Bottom-Left & Bottom-Right panels
         if (_chest)

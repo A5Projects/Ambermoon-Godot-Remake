@@ -161,6 +161,45 @@ internal static class InventoryCheck
         Check(sortState.Bag[0].Id==weaponId && sortState.Bag[1].Id==arrowId,
             "SortAndStack groups weapons before ammunition and removes leading empty gaps.");
         Check(sortState.SortAndStack()=="Pack already sorted.","Second SortAndStack is an idempotent no-op.");
+
+        // Difficulty-scaled carry weight (Story 2000 / Normal 1000 / Hard 500 g/STR) + broken equipment stat & equip guards
+        var prevProvider=Items.DifficultyProvider;
+        try
+        {
+            var weightQuest=new Quest();
+            int str=weightQuest.Vitals.Attribute(1,0);
+            int origGoldW=Items.GoldWeight, origFoodW=Items.FoodWeight;
+            Items.DifficultyProvider=()=>CombatDifficulty.Story;
+            Check(Items.CarryGramsPerStrength==2000 && weightQuest.Vitals.WeightLimitOf(1)==str*2000+999 &&
+                  weightQuest.Inventory.WeightLimit==str*2000+999,
+                "Story difficulty grants 2,000 g/STR carry limit (+999 g)");
+            Items.DifficultyProvider=()=>CombatDifficulty.Original;
+            Check(Items.CarryGramsPerStrength==1000 && weightQuest.Vitals.WeightLimitOf(1)==str*1000+999 &&
+                  weightQuest.Inventory.WeightLimit==str*1000+999,
+                "Normal (Original) difficulty grants 1,000 g/STR carry limit (+999 g)");
+            Items.DifficultyProvider=()=>CombatDifficulty.Hard;
+            Check(Items.CarryGramsPerStrength==500 && weightQuest.Vitals.WeightLimitOf(1)==str*500+999 &&
+                  weightQuest.Inventory.WeightLimit==str*500+999 &&
+                  Items.GoldWeight==origGoldW && Items.FoodWeight==origFoodW,
+                "Hard difficulty grants 500 g/STR carry limit (+999 g) without altering item/gold/food weights");
+        }
+        finally
+        {
+            Items.DifficultyProvider=prevProvider;
+        }
+        var brokenTest=new InventoryState();
+        int baseDmg=brokenTest.Damage;
+        brokenTest.Worn[3]=new(183,1,0,0); // Intact Shortsword
+        Check(brokenTest.Damage==baseDmg+Items.Get(183).Damage,"Intact worn Shortsword adds its Damage bonus");
+        brokenTest.Worn[3]=new(183,1,2,0); // Broken Shortsword
+        Check(brokenTest.Damage==baseDmg,"Broken worn Shortsword contributes zero Damage");
+        Check(brokenTest.Unequip(3).StartsWith("Packed",StringComparison.Ordinal) && brokenTest.Worn[3].Empty &&
+              (brokenTest.Bag[0].Flags&2)!=0,"Broken worn weapon can be unequipped to pack for repair");
+        Check(brokenTest.Equip(0)=="This item cannot be equipped.","Broken item in pack cannot be re-equipped until repaired");
+        brokenTest.Bag[0]=brokenTest.Bag[0] with { Flags=brokenTest.Bag[0].Flags&~2 };
+        Check(brokenTest.Equip(0).StartsWith("Equipped",StringComparison.Ordinal) && brokenTest.Damage==baseDmg+Items.Get(183).Damage,
+            "Repaired weapon can be equipped again and restores its full Damage bonus");
+
         host.QueueFree();
     }
 }

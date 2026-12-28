@@ -58,15 +58,109 @@ internal sealed partial class TitleCheck(CampaignHost host,Control picker) : Nod
             Find<Button>("TitleNewQuest").GrabFocus();
             var titleHome=Find<Control>("TitleHome");
             var repoLink=Find<Button>("TitleGithubLink");
+            var updateBtn=Find<Button>("TitleCheckUpdates");
+            var updateStatus=Find<Button>("TitleUpdateStatus");
+            var versionLbl=Find<Label>("TitleVersionLabel");
             Check(titleHome.FindChildren("*","Panel",true,false).Count==0 &&
                 repoLink.IsVisibleInTree() && repoLink.Text==TitleMenu.ProjectRepoLabel &&
-                repoLink.MouseDefaultCursorShape==Control.CursorShape.PointingHand,
-                "The title menu floats boxlessly over Lyramion with the bottom-right GitHub link.");
+                repoLink.MouseDefaultCursorShape==Control.CursorShape.PointingHand &&
+                versionLbl.IsVisibleInTree() && versionLbl.Text==UpdateChecker.CurrentVersionLabel &&
+                updateBtn.IsVisibleInTree() && !updateBtn.Disabled && updateBtn.Text==GameText.T("Check for updates") &&
+                !updateStatus.Visible,
+                "The title menu floats boxlessly over Lyramion with bottom-left version/update button and bottom-right GitHub link.");
             var audio=Find<ExpeditionAudio>("TitleAudio");
             var music=audio.GetChildren().OfType<AudioStreamPlayer>().Single(p=>p.Playing);
             Check(audio.Song==35 && Mathf.IsEqualApprox(music.VolumeDb,-12) &&
                 music.Stream is AudioStreamOggVorbis{Loop:true},"The original loop plays at the reduced title gain.");
             await Capture("title-"+language);
+
+            // Verify UpdateChecker semver/JSON logic + manual-only Title Screen update checks (offline via TestFetchOverride)
+            {
+                Check(UpdateChecker.TryParseVersion("v0.4.0",out var v040) &&
+                      UpdateChecker.TryParseVersion("0.4.1",out var v041) &&
+                      UpdateChecker.TryParseVersion("v0.3.1",out var v031) &&
+                      UpdateChecker.TryParseVersion("v1.0.0",out var v100) &&
+                      UpdateChecker.TryParseVersion("v0.5.0-beta",out var v050b) &&
+                      UpdateChecker.TryParseVersion("v0.4.0-beta",out var v040b) &&
+                      v041.CompareTo(v040)>0 && v031.CompareTo(v040)<0 && v100.CompareTo(v041)>0 &&
+                      v050b.CompareTo(v040)>0 && v040b.CompareTo(v040)<0 && !UpdateChecker.TryParseVersion("bad-tag",out _),
+                    "UpdateChecker parses and compares semver tags including prereleases cleanly.");
+                var draftSkip=UpdateChecker.ParseReleasesJson(
+                    """[{"tag_name":"v9.9.9","draft":true,"prerelease":false,"html_url":"https://github.com/A5Projects/Ambermoon-Godot-Remake/releases/tag/v9.9.9"},{"tag_name":"v0.4.0","draft":false,"prerelease":true,"html_url":"https://github.com/A5Projects/Ambermoon-Godot-Remake/releases/tag/v0.4.0"}]""");
+                Check(draftSkip.Status==UpdateStatus.UpToDate && draftSkip.LatestTag=="v0.4.0",
+                    "UpdateChecker skips draft releases and treats current prerelease tag as UpToDate.");
+                var newerPre=UpdateChecker.ParseReleasesJson(
+                    """[{"tag_name":"v0.3.1","draft":false,"prerelease":true,"html_url":"https://github.com/A5Projects/Ambermoon-Godot-Remake/releases/tag/v0.3.1"},{"tag_name":"v0.4.1","draft":false,"prerelease":true,"html_url":"https://github.com/A5Projects/Ambermoon-Godot-Remake/releases/tag/v0.4.1"}]""");
+                Check(newerPre.Status==UpdateStatus.UpdateAvailable && newerPre.LatestTag=="v0.4.1" &&
+                      newerPre.ReleaseUrl=="https://github.com/A5Projects/Ambermoon-Godot-Remake/releases/tag/v0.4.1",
+                    "UpdateChecker picks the highest non-draft prerelease tag as UpdateAvailable.");
+                var badUrl=UpdateChecker.ParseReleasesJson(
+                    """[{"tag_name":"v0.5.0","draft":false,"html_url":"https://evil.example/phish"}]""");
+                Check(badUrl.Status==UpdateStatus.UpdateAvailable && badUrl.ReleaseUrl==UpdateChecker.ReleasesPageUrl,
+                    "UpdateChecker sanitizes unexpected release URLs back to the official repository releases page.");
+                Check(UpdateChecker.ParseReleasesJson("not-json").Status==UpdateStatus.Failed &&
+                      UpdateChecker.ParseReleasesJson("[]").Status==UpdateStatus.Failed,
+                    "UpdateChecker reports Failed cleanly on malformed or empty payloads.");
+
+                int fetchCount=0;
+                string? openedUrl=null;
+                string nextPayload="";
+                bool failNext=false;
+                UpdateChecker.TestFetchOverride=_=>
+                {
+                    fetchCount++;
+                    if (failNext) throw new InvalidOperationException("offline");
+                    return Task.FromResult(nextPayload);
+                };
+                UpdateChecker.TestOpenUrlOverride=u=>openedUrl=u;
+                try
+                {
+                    await Frames(3);
+                    Check(fetchCount==0,"Opening the Title Screen performs zero automatic update network calls.");
+
+                    async Task WaitUpdateResult()
+                    {
+                        ulong stop=Time.GetTicksMsec()+4000;
+                        while ((UpdateChecker.IsChecking || !updateStatus.Visible) && Time.GetTicksMsec()<stop)
+                            await Frames(1);
+                        await Frames(2);
+                    }
+
+                    nextPayload="""[{"tag_name":"v9.9.9","draft":true,"html_url":"https://github.com/A5Projects/Ambermoon-Godot-Remake/releases/tag/v9.9.9"},{"tag_name":"v0.4.0","draft":false,"prerelease":true,"html_url":"https://github.com/A5Projects/Ambermoon-Godot-Remake/releases/tag/v0.4.0"}]""";
+                    await Press("TitleCheckUpdates");
+                    await WaitUpdateResult();
+                    Check(fetchCount==1 && !updateBtn.Disabled && updateStatus.Visible && updateStatus.Disabled &&
+                          updateStatus.Text==GameText.F($"Up to date (v{UpdateChecker.CurrentVersion})") &&
+                          updateStatus.GetGlobalRect().End.X < repoLink.GetGlobalRect().Position.X,
+                        $"Title manual check displays localized UpToDate status without overlapping GitHub link ('{updateStatus.Text}').");
+
+                    string sampleTag="v0.4.1";
+                    nextPayload="""[{"tag_name":"v0.4.1","draft":false,"prerelease":true,"html_url":"https://github.com/A5Projects/Ambermoon-Godot-Remake/releases/tag/v0.4.1"}]""";
+                    await Press("TitleCheckUpdates");
+                    await WaitUpdateResult();
+                    Check(fetchCount==2 && !updateBtn.Disabled && updateStatus.Visible && !updateStatus.Disabled &&
+                          updateStatus.Text==GameText.F($"Update available: {sampleTag} — Open") &&
+                          updateStatus.GetGlobalRect().End.X < repoLink.GetGlobalRect().Position.X,
+                        $"Title manual check displays clickable UpdateAvailable link without overlapping GitHub link ('{updateStatus.Text}').");
+                    await Capture("title-update-available-"+language);
+                    await Press("TitleUpdateStatus");
+                    Check(openedUrl=="https://github.com/A5Projects/Ambermoon-Godot-Remake/releases/tag/v0.4.1",
+                        "Clicking TitleUpdateStatus opens the exact GitHub release URL.");
+
+                    failNext=true;
+                    await Press("TitleCheckUpdates");
+                    await WaitUpdateResult();
+                    Check(fetchCount==3 && !updateBtn.Disabled && updateStatus.Visible && updateStatus.Disabled &&
+                          updateStatus.Text==GameText.T("Could not check for updates") &&
+                          updateStatus.GetGlobalRect().End.X < repoLink.GetGlobalRect().Position.X,
+                        $"Title manual check reports Failed status cleanly and allows retry ('{updateStatus.Text}').");
+                }
+                finally
+                {
+                    UpdateChecker.TestFetchOverride=null;
+                    UpdateChecker.TestOpenUrlOverride=null;
+                }
+            }
 
             await Press("TitleOptions");
             await Press("3DresolutionNext");
@@ -88,6 +182,18 @@ internal sealed partial class TitleCheck(CampaignHost host,Control picker) : Nod
                 "Title settings save and preview the shared audio levels while the theme plays.");
             await Capture("title-audio-"+language);
             await Press("GameplaySettings");
+            var diffValue = Find<Label>("CombatdifficultyValue");
+            var diffSummary = Find<Label>("DifficultySummary");
+            Check(diffValue.Text == GameText.T("Normal") && diffSummary.Text.Contains("1", StringComparison.Ordinal),
+                $"Gameplay difficulty defaults to Normal with live summary ('{diffValue.Text}': '{diffSummary.Text}').");
+            await Press("CombatdifficultyNext");
+            Check(diffValue.Text == GameText.T("Hard") && diffSummary.Text.Contains("0", StringComparison.Ordinal),
+                $"Cycling difficulty forward selects Hard with live summary ('{diffValue.Text}': '{diffSummary.Text}').");
+            await Press("CombatdifficultyNext");
+            Check(diffValue.Text == GameText.T("Story") && diffSummary.Text.Contains("2", StringComparison.Ordinal),
+                $"Cycling difficulty again selects Story with live summary ('{diffValue.Text}': '{diffSummary.Text}').");
+            await Press("CombatdifficultyNext");
+            Check(diffValue.Text == GameText.T("Normal"), "Cycling returns cleanly to Normal.");
             Check(ExplorerPreferences.ForSession().AutosaveMinutes==10,"Gameplay Autosave defaults to 10 min.");
             await Press("AutosaveNext");
             Check(ExplorerPreferences.ForSession().AutosaveMinutes==20,"Gameplay Autosave persists when cycled to 20 min.");
@@ -259,9 +365,53 @@ internal sealed partial class TitleCheck(CampaignHost host,Control picker) : Nod
             game.Cellar.Look(0,.8f);
             Check(game.Cellar.Pitch==0,"The new journey starts with the title menu's fixed look setting.");
 
-            // Verify returning from Escape menu -> Main menu -> TitleMenu -> creating a custom Female hero cleanly
+            // Verify in-game Info screen version label + manual update check in BOTH EN and DE before returning to title
             game.OpenExplorationMenu();
             await Frames();
+            {
+                int infoFetches=0;
+                string? infoOpened=null;
+                UpdateChecker.TestFetchOverride=_=>
+                {
+                    infoFetches++;
+                    return Task.FromResult("""[{"tag_name":"v0.4.1","draft":false,"prerelease":true,"html_url":"https://github.com/A5Projects/Ambermoon-Godot-Remake/releases/tag/v0.4.1"}]""");
+                };
+                UpdateChecker.TestOpenUrlOverride=u=>infoOpened=u;
+                try
+                {
+                    await Press("TabInfo");
+                    await Frames(2);
+                    var infoVer=Find<Label>("InfoVersionLabel");
+                    var infoRepo=Find<Button>("InfoGithubLink");
+                    var infoCheck=Find<Button>("InfoCheckUpdates");
+                    var infoStatus=Find<Button>("InfoUpdateStatus");
+                    var infoLeave=Find<Button>("Leave");
+                    Check(infoFetches==0 && infoVer.IsVisibleInTree() && infoVer.Text==UpdateChecker.CurrentVersionLabel &&
+                          infoRepo.IsVisibleInTree() && !infoCheck.Disabled && !infoStatus.Visible,
+                        "In-game Info screen shows version label and Check for updates with zero automatic calls.");
+                    await Press("InfoCheckUpdates");
+                    ulong stop=Time.GetTicksMsec()+4000;
+                    while ((UpdateChecker.IsChecking || !infoStatus.Visible) && Time.GetTicksMsec()<stop) await Frames(1);
+                    await Frames(2);
+                    string sampleTag="v0.4.1";
+                    Check(infoFetches==1 && !infoCheck.Disabled && infoStatus.Visible && !infoStatus.Disabled &&
+                          infoStatus.Text==GameText.F($"Update available: {sampleTag} — Open") &&
+                          !infoCheck.GetGlobalRect().Intersects(infoStatus.GetGlobalRect()) &&
+                          !infoStatus.GetGlobalRect().Intersects(infoLeave.GetGlobalRect()) &&
+                          !infoVer.GetGlobalRect().Intersects(infoRepo.GetGlobalRect()),
+                        $"In-game Info screen ({language}) shows localized UpdateAvailable link without overlap ('{infoStatus.Text}').");
+                    await Capture("info-update-available-"+language);
+                    await Press("InfoUpdateStatus");
+                    Check(infoOpened=="https://github.com/A5Projects/Ambermoon-Godot-Remake/releases/tag/v0.4.1",
+                        "Clicking InfoUpdateStatus opens the exact GitHub release URL.");
+                    await Press("TabMenu");
+                }
+                finally
+                {
+                    UpdateChecker.TestFetchOverride=null;
+                    UpdateChecker.TestOpenUrlOverride=null;
+                }
+            }
             await Press("MenuMainMenu");
             await Press("ConfirmMainMenu");
             await Frames(4);

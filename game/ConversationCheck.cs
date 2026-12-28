@@ -58,6 +58,88 @@ public partial class RouteCheck
             "Leaving the refusal preserves the only stone in Egil’s pack");
 
         await CheckActiveMemberNpcExchange();
+        await CheckCompanionDismissCancel();
+    }
+
+    internal async Task CheckCompanionDismissCancel()
+    {
+        var dialogue=new Dialogue();
+        var q=new Quest();
+        q.Party.Join(10);
+        var leaveReply=dialogue.Resolve(q,-10,"LeaveParty");
+        var joinReply=dialogue.Resolve(new Quest(),-10,"JoinParty");
+        Check(leaveReply.LeavesParty && !joinReply.LeavesParty,
+            "Dialogue.Resolve flags LeaveParty replies with LeavesParty=true and JoinParty with LeavesParty=false");
+
+        var g=_game;
+        bool hadNelvin=g.Journal.Party.Contains(10);
+        var savedVitals=g.Journal.Vitals.Capture();
+        int savedMember=g.SelectedMemberId;
+        int savedMap=g.MapId;
+        bool savedHomeBit=g.Journal.Events.CharacterHidden(1+(PartyRoster.Get(10).HomeBit>>5),PartyRoster.Get(10).HomeBit&31,false);
+        try
+        {
+            if (!hadNelvin) g.Journal.Party.Join(10);
+            var nelvinInv=g.Journal.Vitals.InventoryFor(10);
+            var savedBag=nelvinInv.Bag.ToArray();
+            var savedWorn=nelvinInv.Worn.ToArray();
+            var vitalBefore=g.Journal.Vitals.Current(10);
+            int indexBefore=g.Journal.Party.Members.ToList().IndexOf(10);
+            g.RefreshParty();
+
+            void ClickBtn(string name) => g.FindChildren(name,"Button",true,false).OfType<Button>()
+                .Single(b=>b.IsVisibleInTree()).EmitSignal(BaseButton.SignalName.Pressed);
+
+            // 1. Clicking Cancel on companion dismissal returns to conversation with companion 100% intact
+            g.TalkTo(-10);
+            await Frames(2);
+            ClickBtn("JoinLeave");
+            await Frames(2);
+            Check(g.Page=="party-reply" && g.Journal.Party.Contains(10)
+                && g.FindChildren("ConversationCancel","Button",true,false).OfType<Button>().Any(b=>b.IsVisibleInTree())
+                && g.FindChildren("ConversationPrimary","Button",true,false).OfType<Button>().Any(b=>b.IsVisibleInTree()),
+                "Asking Nelvin to leave opens confirmation with both Cancel and Dismiss buttons before removing him");
+            ClickBtn("ConversationCancel");
+            await Frames(2);
+            Check(g.Page=="greeting" && g.Journal.Party.Contains(10)
+                && g.Journal.Party.Members.ToList().IndexOf(10)==indexBefore
+                && g.Journal.Vitals.Current(10).Hp==vitalBefore.Hp
+                && g.Journal.Vitals.ReadSlots(10).SequenceEqual(savedBag)
+                && g.Journal.Vitals.InventoryFor(10).Worn.SequenceEqual(savedWorn),
+                "Clicking Cancel aborts dismissal and keeps Nelvin in the party with inventory, worn gear, vitals, and roster intact");
+
+            // 2. Pressing Escape on companion dismissal aborts safely without removing companion
+            ClickBtn("JoinLeave");
+            await Frames(2);
+            Check(g.Page=="party-reply","Re-opened Nelvin dismissal confirmation before testing Escape abort");
+            await Tap(Key.Escape);
+            await Frames(2);
+            Check(g.Page=="" && g.Journal.Party.Contains(10)
+                && g.Journal.Party.Members.ToList().IndexOf(10)==indexBefore
+                && g.Journal.Vitals.ReadSlots(10).SequenceEqual(savedBag),
+                "Pressing Escape aborts companion dismissal safely with Nelvin still in the party");
+
+            // 3. Clicking Dismiss commits the removal cleanly
+            g.TalkTo(-10);
+            await Frames(2);
+            ClickBtn("JoinLeave");
+            await Frames(2);
+            ClickBtn("ConversationPrimary");
+            await Frames(2);
+            Check(g.Page=="" && !g.Journal.Party.Contains(10),
+                "Clicking Dismiss confirms removal and cleanly dismisses Nelvin from the party");
+        }
+        finally
+        {
+            if (g.Page.Length>0) await Tap(Key.Escape);
+            if (hadNelvin && !g.Journal.Party.Contains(10)) g.Journal.Party.Join(10);
+            else if (!hadNelvin && g.Journal.Party.Contains(10)) g.Journal.Party.Leave(10);
+            g.Journal.Events.SetCharacterBit(PartyRoster.Get(10).HomeBit,savedHomeBit);
+            g.Journal.Vitals.Restore(savedVitals);
+            g.SelectMember(savedMember);
+            g.RefreshParty();
+            _ = savedMap;
+        }
     }
 
     internal async Task CheckActiveMemberNpcExchange()

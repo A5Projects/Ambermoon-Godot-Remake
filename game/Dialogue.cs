@@ -14,7 +14,7 @@ internal sealed class Dialogue
     readonly string _bedside;
     internal string Bedside =>Format(_bedside);
     string Format(string source)=>_journey?.FormatText(source)??Quest.Typeset(source);
-    internal sealed record Reply(string Text, int[] Keywords, Action Acknowledge, bool EndsConversation=false,WorldExit? Passage=null,bool TakeItems=false);
+    internal sealed record Reply(string Text, int[] Keywords, Action Acknowledge, bool EndsConversation=false,WorldExit? Passage=null,bool TakeItems=false,bool LeavesParty=false);
     internal event Action<int>? MusicRequested;
     internal int OfferPrice(int speaker,string verb)=>_speakers[speaker].GetProperty("events").EnumerateArray()
         .Where(e=>e.TryGetProperty("interaction",out var action) && action.GetString()==verb)
@@ -109,7 +109,7 @@ internal sealed class Dialogue
             return Message(goldOffer ? "There is not enough gold for that offer." : "There is not enough food for that offer.");
         string partner=speaker<0 ? "PartyMember" : "NPC";
         WorldExit? passage=null;
-        bool accepted = false, unsupported = false, ended = false;
+        bool accepted = false, unsupported = false, ended = false, leavesParty = false;
         bool Hidden(int bit)
         {
             if (characters.TryGetValue(bit,out bool hidden)) return hidden;
@@ -210,7 +210,7 @@ internal sealed class Dialogue
                         if (!accepted) return Message(goldOffer ? "There is not enough gold." : "There is not enough food.");
                     }
                     else if (interaction=="JoinParty") rewards.Add(()=>state.Party.Join(-speaker));
-                    else if (interaction=="LeaveParty") rewards.Add(()=>state.Party.Leave(-speaker));
+                    else if (interaction=="LeaveParty") { leavesParty=true; rewards.Add(()=>state.Party.Leave(-speaker)); }
                     break;
                 case "Action" when e.GetProperty("actionType").GetString()=="AddItem":
                     int count = Math.Max(1,Number(e,"count")??1);
@@ -275,7 +275,7 @@ internal sealed class Dialogue
             using var batch=state.Events.Batch();
             foreach (var reward in rewards) reward();
             if (exchange != null) state.Campaign.Refresh();
-        },ended,passage,takeItems);
+        },ended,passage,takeItems,leavesParty);
     }
     static bool? EvaluatePartyMemberCondition(Quest state,JsonElement e,int activeMember)
     {

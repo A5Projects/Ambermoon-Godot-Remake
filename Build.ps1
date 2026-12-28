@@ -96,7 +96,7 @@ try {
         Copy-Item -Recurse -Force -LiteralPath (Join-Path $PSScriptRoot 'notices') -Destination $releaseDir
 
         $releaseReadme = @"
-AMBERMOON GODOT REMAKE v0.3.1 (Beta) — Godot 4.7.2 .NET / Advanced 1.33 Campaign
+AMBERMOON GODOT REMAKE v0.4.0 (Beta) — Godot 4.7.2 .NET / Advanced 1.33 Campaign
 ================================================================================
 https://github.com/A5Projects/Ambermoon-Godot-Remake
 
@@ -169,12 +169,17 @@ GRAPHICS, COMBAT & GAMEPLAY OPTIONS
   Settings -> Gameplay -> Combat speed:
                      Choose Slow / Normal / Fast / Very fast manual combat pacing
                      (with original 1993 2D spell & monster death flame animations).
-  Settings -> Gameplay -> Difficulty:
-                     Story mode guarantees 100% spell-scroll learning (Original &
-                     Hard preserve authentic Read Magic success rates).
+  Settings -> Gameplay -> Combat difficulty:
+                     Choose Story / Normal / Hard (with live summary): scales
+                     enemy strength, physical miss rates, canonical 40-item
+                     equipment breakage (0% / 1/4 / 1/2 classic), spell & scroll
+                     fail chances, and carry limits (2.0 / 1.0 / 0.5 kg/STR).
   Settings -> Gameplay -> Autosave:
                      Configure automatic exploration saves (Off / 10 / 20 / 30 min;
                      default 10 min).
+  Title Screen / Esc -> Info -> Check for updates:
+                     Optional manual check against GitHub Releases (never connects
+                     automatically in the background).
 
 DEVELOPER TOOLS & CONSOLE (OPT-IN)
 ----------------------------------

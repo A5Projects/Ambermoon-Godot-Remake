@@ -17,7 +17,10 @@ internal static class SettingsPanel
         var panel = StoneUi.Panel(parent, rect.Position.X, rect.Position.Y, rect.Size.X, rect.Size.Y, inset: false, brass: true);
         int pw = rect.Size.X, ph = rect.Size.Y;
 
-        StoneUi.Heading(panel, "Options", 22, 14, pw - 44, 26, 14, StoneUi.Amber);
+        StoneUi.Heading(panel, "Options", 22, 14, pw - 224, 26, 14, StoneUi.Amber);
+        var versionLbl = StoneUi.Body(panel, UpdateChecker.CurrentVersionLabel, pw - 202, 14, 180, 26, 12, StoneUi.Muted,
+            wrap: false, translate: false, align: HorizontalAlignment.Right, valign: VerticalAlignment.Center);
+        versionLbl.Name = "SettingsVersionLabel";
         StoneUi.Rule(panel, 22, 44, pw - 44);
 
         var tabs = new[] { "Display", "Controls", "Keybindings", "Sound", "Gameplay" };
@@ -143,32 +146,46 @@ internal static class SettingsPanel
             if (tab == 4)
             {
                 var levels = new[] { CombatDifficulty.Story, CombatDifficulty.Original, CombatDifficulty.Hard };
-                CycleAt(0, 26, "Combat difficulty", new[] { "Story", "Original", "Hard" }, Array.IndexOf(levels, preferences.Difficulty),
-                    v => preferences.Difficulty = levels[v]);
-                StoneUi.Body(body, "Difficulty changes apply from the next round.", 0, 29, innerW, 14, 11, StoneUi.Muted, wrap: false);
+                static string DifficultySummary(CombatDifficulty d) => d switch
+                {
+                    CombatDifficulty.Story => "Weak enemies · 0% weapon break & spell fail · 2.0 kg/STR carry limit.",
+                    CombatDifficulty.Hard => "Stronger enemies (+25%) · Higher miss, break & classic spell fail · 0.5 kg/STR.",
+                    _ => "Base enemies · Low miss & break chance · Half spell fail · 1.0 kg/STR carry."
+                };
+                var diffSummary = StoneUi.Body(body, DifficultySummary(preferences.Difficulty), 0, 28, innerW, 24, 11, StoneUi.Muted);
+                diffSummary.Name = "DifficultySummary";
+                CycleAt(0, 26, "Combat difficulty", new[] { "Story", "Normal", "Hard" }, Array.IndexOf(levels, preferences.Difficulty),
+                    v =>
+                    {
+                        preferences.Difficulty = levels[v];
+                        preferences.ApplyGameplay();
+                        diffSummary.Text = GameText.T(DifficultySummary(levels[v]));
+                        for (Node? n = parent; n != null; n = n.GetParent())
+                            if (n is Expedition exp) { exp.RefreshParty(); break; }
+                    });
 
-                CycleAt(44, 26, "Combat speed", ExplorerPreferences.BattleSpeedLabels,
+                CycleAt(54, 26, "Combat speed", ExplorerPreferences.BattleSpeedLabels,
                     Math.Clamp(preferences.BattleSpeed, 0, ExplorerPreferences.BattleSpeedLabels.Length - 1),
                     v => preferences.BattleSpeed = v);
-                StoneUi.Body(body, "Adjusts combat playback and animation speed.", 0, 73, innerW, 14, 11, StoneUi.Muted, wrap: false);
+                StoneUi.Body(body, "Adjusts combat playback and animation speed.", 0, 82, innerW, 14, 11, StoneUi.Muted, wrap: false);
 
-                CycleAt(88, 26, "Auto-battle rounds", new[] { "Off", "5 rounds", "10 rounds", "15 rounds", "Unlimited" }, preferences.AutoBattleRounds,
+                CycleAt(100, 26, "Auto-battle rounds", new[] { "Off", "5 rounds", "10 rounds", "15 rounds", "Unlimited" }, preferences.AutoBattleRounds,
                     v => preferences.AutoBattleRounds = v);
-                StoneUi.Body(body, "Number of consecutive rounds Auto-Battle plays before pausing.", 0, 117, innerW, 14, 11, StoneUi.Muted, wrap: false);
+                StoneUi.Body(body, "Number of consecutive rounds Auto-Battle plays before pausing.", 0, 128, innerW, 14, 11, StoneUi.Muted, wrap: false);
 
-                CycleAt(132, 26, "Autosave", new[] { "Off", "10 min", "20 min", "30 min" }, preferences.AutosaveChoiceIndex,
+                CycleAt(146, 26, "Autosave", new[] { "Off", "10 min", "20 min", "30 min" }, preferences.AutosaveChoiceIndex,
                     v => preferences.AutosaveMinutes = ExplorerPreferences.AutosaveChoices[v]);
-                StoneUi.Body(body, "Automatically saves during safe exploration.", 0, 161, innerW, 14, 11, StoneUi.Muted, wrap: false);
+                StoneUi.Body(body, "Automatically saves during safe exploration.", 0, 174, innerW, 14, 11, StoneUi.Muted, wrap: false);
 
-                CycleAt(176, 26, "Shared gold & rations", new[] { "Off", "On" }, preferences.GlobalFunds ? 1 : 0, v =>
+                CycleAt(192, 26, "Shared gold & rations", new[] { "Off", "On" }, preferences.GlobalFunds ? 1 : 0, v =>
                 {
                     preferences.GlobalFunds = v == 1;
                     preferences.ApplyGameplay();
                 });
                 StoneUi.Body(body, "Traders split gold roughly equally across the party and camping shares all carried rations.",
-                    0, 205, innerW, 28, 11, StoneUi.Muted);
+                    0, 220, innerW, 24, 11, StoneUi.Muted);
 
-                CycleAt(236, 26, "Developer tools", new[] { "Off", "On" }, preferences.DevTools ? 1 : 0, v =>
+                CycleAt(246, 26, "Developer tools", new[] { "Off", "On" }, preferences.DevTools ? 1 : 0, v =>
                 {
                     preferences.DevTools = v == 1;
                     Callable.From(() => { if (active == 4 && GodotObject.IsInstanceValid(body)) Choose(4, force: true); }).CallDeferred();
@@ -176,7 +193,7 @@ internal static class SettingsPanel
 
                 if (openConsole != null && preferences.EffectiveDevTools)
                 {
-                    int consoleY = Math.Min(270, Math.Max(266, innerH - 32));
+                    int consoleY = Math.Min(308, Math.Max(280, innerH - 34));
                     StoneUi.Body(body, "Developer console", 0, consoleY, Math.Min(250, innerW / 2 - 20), 30, 14, StoneUi.Ivory,
                         wrap: false, valign: VerticalAlignment.Center);
                     StoneUi.BarButton(body, "Console   F11", innerW - 196, consoleY, 196, 30, openConsole,
@@ -376,6 +393,7 @@ internal static class SettingsPanel
             int valW = innerW - ctrlLeft - btnSz * 2 - 12;
             var value = StoneUi.Body(body, choices[selected], ctrlLeft + btnSz + 6, top, valW, h, 14, StoneUi.Amber,
                 wrap: false, align: HorizontalAlignment.Center, valign: VerticalAlignment.Center);
+            value.Name = name.Replace(" ", "") + "Value";
             void Adjust(int direction)
             {
                 selected = (selected + direction + choices.Length) % choices.Length;

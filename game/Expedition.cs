@@ -595,6 +595,7 @@ public partial class Expedition : Control
         _messageTime -= delta;
         _hintUpdate -= delta;
         AdvanceStorySequence(delta);
+        TryShowPendingLevelUps();
         if (_freeMouseHold && !_keyboardReplay && !_preferences.Bindings.IsHeld(BindAction.FreeMouseHold))
         {
             _freeMouseHold = false;
@@ -819,7 +820,7 @@ public partial class Expedition : Control
         static bool HasModifierConflict(InputEvent ev) =>
             ev is InputEventKey k && ((k.CtrlPressed && k.Keycode != Key.Ctrl) || (k.AltPressed && k.Keycode != Key.Alt));
         bool noModConflict = !HasModifierConflict(input);
-        if (!typingInField && !subModalActive && noModConflict && binds.MatchesPress(BindAction.QuickLoad, input) && (CombatActive || _inPartyMenu || Page is "" or "options" or "combat-defeat" or "game-over" or "campaign-ending" or "campaign-complete" or "drowned"))
+        if (!typingInField && !subModalActive && noModConflict && binds.MatchesPress(BindAction.QuickLoad, input) && (CombatActive || _inPartyMenu || Page is "" or "options" or "level-up" or "combat-defeat" or "game-over" or "campaign-ending" or "campaign-complete" or "drowned"))
         {
             if (Page == "game-over") GameOverQuickLoad();
             else LoadJourney();
@@ -957,7 +958,7 @@ public partial class Expedition : Control
                 else if (Page is "campaign-complete" or "drowned") LoadJourney();
                 else if (Page=="encounter") _declineEncounter?.Invoke();
                 else if (Page=="combat-defeat" || CombatActive && Page is not ("options" or "console" or "inventory" or "character-sheet")) OpenOptions();
-                else if (Page=="map-story") _primary?.Invoke();
+                else if (Page=="map-story" || Page=="level-up") _primary?.Invoke();
                 else if (_inPartyMenu && Page!="explore-menu") OpenExplorationMenu();
                 else if (Page != "") ClosePage(); else OpenExplorationMenu();
                 break;

@@ -130,5 +130,5 @@ internal sealed partial class PartyVitals
     }
 
     int ItemChange(int id,Func<ItemDefinition,int> value)=>EquipmentChange(id,s=>
-        s.Empty ? 0 : value(Items.Get(s.Id))*((s.Flags&4)==0 ? 1 : -1));
+        s.Empty || (s.Flags&2)!=0 ? 0 : value(Items.Get(s.Id))*((s.Flags&4)==0 ? 1 : -1));
 }

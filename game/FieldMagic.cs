@@ -244,16 +244,17 @@ public partial class Expedition
                 StoneUi.Rule(packBox, 12, 32, pbW - 24);
 
                 int gridTop = 40;
-                // For Remove Curses (38), also surface cursed equipped gear right above the pack if any exist
-                if (chosen.Id == 38)
+                // For Remove Curses (38) and Repair Item (56), also surface eligible equipped gear right above the pack.
+                if (chosen.Id is 38 or 56)
                 {
-                    var cursedWorn = Enumerable.Range(0, ownerInv.Worn.Length)
-                        .Where(i => IsSlotEligibleForSpell(38, ownerInv.Worn[i], worn: true)).ToArray();
-                    if (cursedWorn.Length > 0)
+                    var eligibleWorn = Enumerable.Range(0, ownerInv.Worn.Length)
+                        .Where(i => IsSlotEligibleForSpell(chosen.Id, ownerInv.Worn[i], worn: true)).ToArray();
+                    if (eligibleWorn.Length > 0)
                     {
-                        StoneUi.Body(packBox, "Equipped (cursed):", 12, gridTop + 4, 120, 22, 11, StoneUi.Curse, wrap: false);
+                        StoneUi.Body(packBox, chosen.Id == 38 ? "Equipped (cursed):" : "Equipped (broken):", 12, gridTop + 4, 120, 22, 11,
+                            chosen.Id == 38 ? StoneUi.Curse : StoneUi.Warn, wrap: false);
                         int wx = 136;
-                        foreach (int wi in cursedWorn)
+                        foreach (int wi in eligibleWorn)
                         {
                             var wSlot = ownerInv.Worn[wi];
                             int capturedW = wi;
@@ -472,7 +473,8 @@ public partial class Expedition
 
         var vitals = Journal.Vitals;
         vitals.Reward(_fieldCaster, "SpellPoints", "Decrease", 0, spell.Cost, false);
-        if (!BattleGodMode && Random.Shared.Next(100) >= vitals.Skill(_fieldCaster, 9))
+        int castChance = PartyVitals.SpellCastChance(vitals.Skill(_fieldCaster, 9), CurrentDifficulty);
+        if (!BattleGodMode && castChance < 100 && Random.Shared.Next(100) >= castChance)
         {
             _spellMessage = GameText.T("The spell failed.");
             RefreshParty();
@@ -526,7 +528,8 @@ public partial class Expedition
         var climb = id == 50 ? StoryTarget() : null;
         var vitals = Journal.Vitals;
         vitals.Reward(_fieldCaster, "SpellPoints", "Decrease", 0, spell.Cost, false);
-        if (!BattleGodMode && Random.Shared.Next(100) >= vitals.Skill(_fieldCaster, 9))
+        int castChance = PartyVitals.SpellCastChance(vitals.Skill(_fieldCaster, 9), CurrentDifficulty);
+        if (!BattleGodMode && castChance < 100 && Random.Shared.Next(100) >= castChance)
         {
             _spellMessage = id switch
             {

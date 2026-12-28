@@ -227,5 +227,203 @@ internal static class CombatModelCheck
 
         CampaignCombatModelCheck.Run();
         CombatMoraleCheck.Run();
+        CheckV032DifficultyAndProgression();
+    }
+
+    static void CheckV032DifficultyAndProgression()
+    {
+        static void Check(bool success,string detail)
+        {
+            if (!success) throw new InvalidOperationException(detail);
+            GD.Print("  "+detail);
+        }
+
+        // 1. Exact 3-tier physical hit/miss chances
+        Check(CombatBattle.AttackHitChance(false,42,CombatDifficulty.Story)==85 &&
+              CombatBattle.AttackHitChance(false,42,CombatDifficulty.Original)==86 &&
+              CombatBattle.AttackHitChance(false,42,CombatDifficulty.Hard)==71,
+            "Attack skill 42 hits at 85% (Story), 86% (Normal, 1/4 miss), and 71% (Hard, 1/2 miss)");
+        Check(CombatBattle.AttackHitChance(false,90,CombatDifficulty.Story)==90 &&
+              CombatBattle.AttackHitChance(false,90,CombatDifficulty.Original)==98 &&
+              CombatBattle.AttackHitChance(false,90,CombatDifficulty.Hard)==95,
+            "Attack skill 90 hits at 90% (Story), 98% (Normal), and 95% (Hard)");
+        Check(CombatBattle.AttackHitChance(true,60,CombatDifficulty.Story)==15 &&
+              CombatBattle.AttackHitChance(true,60,CombatDifficulty.Original)==60 &&
+              CombatBattle.AttackHitChance(true,60,CombatDifficulty.Hard)==70,
+            "Enemy hit chance preserves Story (-45), Normal (1.0x), and Hard (+10)");
+
+        // 2. Canonical per-item classic break chances & Story/Normal/Hard scaling
+        Check(Items.ClassicBreakChance(189)==50 && Items.ClassicBreakChance(188)==40 && Items.ClassicBreakChance(181)==35 &&
+              Items.ClassicBreakChance(182)==25 && Items.ClassicBreakChance(190)==25 && Items.ClassicBreakChance(192)==15 &&
+              Items.ClassicBreakChance(194)==15 && Items.ClassicBreakChance(197)==12 && Items.ClassicBreakChance(191)==10 &&
+              Items.ClassicBreakChance(196)==10 && Items.ClassicBreakChance(198)==10 && Items.ClassicBreakChance(183)==8 &&
+              Items.ClassicBreakChance(193)==8 && Items.ClassicBreakChance(199)==8 && Items.ClassicBreakChance(184)==5 &&
+              Items.ClassicBreakChance(195)==5 && Items.ClassicBreakChance(200)==5 && Items.ClassicBreakChance(201)==2 &&
+              Items.ClassicBreakChance(185)==0 && Items.ClassicBreakChance(186)==0 && Items.ClassicBreakChance(187)==0 &&
+              Items.ClassicBreakChance(177)==15 && Items.ClassicBreakChance(167)==10,
+            "Canonical classic break chances match Objects.amb across weapons, shields, armor, and unbreakable blades");
+        Check(Items.ScaledBreakChance(189,CombatDifficulty.Story)==0 &&
+              Items.ScaledBreakChance(189,CombatDifficulty.Original)==12 &&
+              Items.ScaledBreakChance(189,CombatDifficulty.Hard)==25 &&
+              Items.ScaledBreakChance(182,CombatDifficulty.Original)==6 &&
+              Items.ScaledBreakChance(182,CombatDifficulty.Hard)==12 &&
+              Items.ScaledBreakChance(183,CombatDifficulty.Original)==2 &&
+              Items.ScaledBreakChance(183,CombatDifficulty.Hard)==4 &&
+              Items.ScaledBreakChance(184,CombatDifficulty.Original)==1 &&
+              Items.ScaledBreakChance(184,CombatDifficulty.Hard)==2 &&
+              Items.ScaledBreakChance(201,CombatDifficulty.Hard)==1,
+            "Break chance scales cleanly: Story 0, Normal classic/4, Hard classic/2");
+
+        // 3. Live weapon breakage on Hard (and 0 breaks on Story), stat recalc, persistence & Repair compatibility
+        var breakQ=new Quest();
+        breakQ.Inventory.Worn[3]=new(189,1,0,0); // Club (classic 50, Hard 25/1000)
+        breakQ.Vitals.Reward(1,"MaxHitPoints","Increase",0,5000,false);
+        breakQ.Vitals.Rest(1,100);
+        breakQ.Vitals.Reward(1,"Skill","Increase",0,99,false); // high AttackSkill
+        breakQ.Vitals.ClearPendingLevelUps();
+        int dmgWithClub=breakQ.Inventory.Damage;
+        int clubDmg=Items.Get(189).Damage;
+
+        var storyFight=new CombatBattle(breakQ,30,CombatDifficulty.Story,42);
+        var storyHero=storyFight.Units.Single(u=>!u.Enemy && u.Id==1);
+        var storyOrc=storyFight.At(14)!;
+        storyOrc.Hp=100000;
+        for (int r=0;r<120 && storyFight.Outcome==CombatOutcome.Ongoing;r++)
+        {
+            storyFight.SetOrder(storyHero,CombatOrderKind.Attack,storyOrc.Cell);
+            storyFight.ResolveRound();
+        }
+        Check((storyHero.Worn[3].Flags&2)==0 && storyHero.Weapon==189,
+            "Story difficulty never breaks weapons even after 120 club swings");
+
+        var hardFight=new CombatBattle(breakQ,30,CombatDifficulty.Hard,42);
+        var hardHero=hardFight.Units.Single(u=>!u.Enemy && u.Id==1);
+        var hardOrc=hardFight.At(14)!;
+        hardOrc.Hp=100000;
+        int attackBeforeBreak=hardHero.Attack;
+        bool sawBreakLog=false;
+        string expectedBreakMsg=GameText.F($"{hardHero.Name}'s {Items.Get(189).Title} breaks!");
+        for (int r=0;r<400 && (hardHero.Worn[3].Flags&2)==0 && hardFight.Outcome==CombatOutcome.Ongoing;r++)
+        {
+            hardFight.SetOrder(hardHero,CombatOrderKind.Attack,hardOrc.Cell);
+            hardFight.ResolveRound();
+            if (hardFight.LastBeats.Any(bt=>bt.Text==expectedBreakMsg)) sawBreakLog=true;
+        }
+        Check(sawBreakLog && (hardHero.Worn[3].Flags&2)!=0 && hardHero.Weapon==0 &&
+              hardHero.Attack==attackBeforeBreak-clubDmg && hardHero.Order==null,
+            "Club breaks on Hard, logs break message, sets Broken flag, drops weapon damage, and switches to unarmed");
+        hardFight.Win();
+        breakQ.Vitals.Record(hardFight);
+        Check(breakQ.Inventory.Worn[3].Id==189 && (breakQ.Inventory.Worn[3].Flags&2)!=0 &&
+              breakQ.Inventory.Damage==dmgWithClub-clubDmg,
+            "Broken weapon persists in Worn after combat without contributing Attack bonus");
+        var postBreakBattle=new CombatBattle(breakQ,30,CombatDifficulty.Hard,43);
+        Check(postBreakBattle.Units.Single(u=>!u.Enemy && u.Id==1).Weapon==0,
+            "Subsequent battles do not swing a broken weapon still sitting in RightHand");
+        // Simulate Repair Item (Spell 56) clearing Broken bit (Flags &= ~2)
+        breakQ.Inventory.Worn[3]=breakQ.Inventory.Worn[3] with { Flags=breakQ.Inventory.Worn[3].Flags&~2 };
+        Check(breakQ.Inventory.Damage==dmgWithClub &&
+              new CombatBattle(breakQ,30,CombatDifficulty.Hard,44).Units.Single(u=>!u.Enemy && u.Id==1).Weapon==189,
+            "Repairing the broken weapon (clearing Broken flag) restores full Attack and combat weapon immediately");
+
+        // 4. Live parry shield breakage & Defense update
+        var shieldQ=new Quest();
+        shieldQ.Inventory.Worn[5]=new(177,1,0,0); // Buckler (+Defense, classic 15)
+        int defWithShield=shieldQ.Inventory.Defense;
+        int bucklerDef=Items.Get(177).Defense;
+        var shieldFight=new CombatBattle(shieldQ,30,CombatDifficulty.Hard,77);
+        var shieldHero=shieldFight.Units.Single(u=>!u.Enemy && u.Id==1);
+        int combatDefBefore=shieldHero.Defense;
+        Check(shieldHero.BreakWornSlot(5)?.Id==177 && (shieldHero.Worn[5].Flags&2)!=0 &&
+              shieldHero.Defense==combatDefBefore-bucklerDef && shieldQ.Inventory.Defense==defWithShield-bucklerDef,
+            "Breaking a worn shield sets Broken flag and removes its Defense bonus in combat and inventory");
+
+        // 5. Spell casting chance across Story / Normal / Hard (unit + live CombatBattle)
+        Check(PartyVitals.SpellCastChance(40,CombatDifficulty.Story)==100 &&
+              PartyVitals.SpellCastChance(40,CombatDifficulty.Original)==70 &&
+              PartyVitals.SpellCastChance(40,CombatDifficulty.Hard)==40 &&
+              PartyVitals.SpellCastChance(0,CombatDifficulty.Story)==100 &&
+              PartyVitals.SpellCastChance(0,CombatDifficulty.Original)==50 &&
+              PartyVitals.SpellCastChance(0,CombatDifficulty.Hard)==0,
+            "Party SpellCastChance gives 100% on Story, halfway on Normal, and exact skill on Hard");
+        var castQ=new Quest();
+        castQ.Party.Join(10); // Nelvin
+        castQ.Vitals.Reward(10,"Skill","Decrease",9,65535,false); // UseMagic = 0
+        castQ.Vitals.Reward(10,"MaxHitPoints","Increase",0,5000,false);
+        castQ.Vitals.Reward(10,"MaxSpellPoints","Increase",0,1000,false);
+        castQ.Vitals.Rest(10,100);
+        int CountCastSuccess(CombatDifficulty diff,int rounds)
+        {
+            var cb=new CombatBattle(castQ,30,diff,101);
+            var m=cb.Units.Single(u=>!u.Enemy && u.Id==10);
+            var e=cb.At(14)!;
+            e.Hp=100000;
+            int ok=0;
+            for (int r=0;r<rounds && cb.Outcome==CombatOutcome.Ongoing;r++)
+            {
+                m.Hp=m.MaxHp;
+                m.Sp=m.MaxSp;
+                cb.SetOrder(m,CombatOrderKind.Cast,e.Cell,106);
+                cb.ResolveRound();
+                if (cb.LastBeats.Any(bt=>bt.Actor==m && bt.Kind==CombatOrderKind.Cast && !bt.SpellFailed)) ok++;
+            }
+            return ok;
+        }
+        int storyCasts=CountCastSuccess(CombatDifficulty.Story,12);
+        int normalCasts=CountCastSuccess(CombatDifficulty.Original,30);
+        int hardCasts=CountCastSuccess(CombatDifficulty.Hard,12);
+        Check(storyCasts==12 && hardCasts==0 && normalCasts>5 && normalCasts<25,
+            $"Live combat casting at 0 UseMagic: Story={storyCasts}/12, Normal={normalCasts}/30 (~50%), Hard={hardCasts}/12");
+
+        // 6. Hero 2nd APR at Level 16, Egil APR fix, mid-campaign save sync, & LevelUpNotice queue
+        var progQ=new Quest();
+        progQ.Party.Appearance=new HeroAppearance("Lyra","Female",38);
+        progQ.Party.Join(8); // Egil
+        progQ.Vitals.ClearPendingLevelUps();
+        Check(progQ.Vitals.Development(1).Level==1 && progQ.Vitals.Development(1).Apr==1,
+            "Hero starts at Level 1 with 1 APR");
+        progQ.Vitals.Reward(1,"Level","Increase",0,14,false); // 1 -> 15
+        var lv15Notices=progQ.Vitals.DrainLevelUps();
+        Check(progQ.Vitals.Level(1)==15 && progQ.Vitals.Development(1).Apr==1 &&
+              lv15Notices.Length==1 && lv15Notices[0].Name=="Lyra" && lv15Notices[0].OldLevel==1 && lv15Notices[0].NewLevel==15 &&
+              lv15Notices[0].OldApr==1 && lv15Notices[0].NewApr==1 && lv15Notices[0].HpGain>0 && lv15Notices[0].TpGain>0 &&
+              !progQ.Vitals.HasPendingLevelUps,
+            "Leveling Hero 1 -> 15 keeps 1 APR and emits LevelUpNotice with custom hero name");
+        progQ.Vitals.Reward(1,"Level","Increase",0,1,false); // 15 -> 16
+        var lv16Notices=progQ.Vitals.DrainLevelUps();
+        Check(progQ.Vitals.Level(1)==16 && progQ.Vitals.Development(1).Apr==2 &&
+              progQ.Vitals.BattleProfile(CombatBattle.Profiles[1]).Apr==2 &&
+              lv16Notices.Length==1 && lv16Notices[0].OldLevel==15 && lv16Notices[0].NewLevel==16 &&
+              lv16Notices[0].OldApr==1 && lv16Notices[0].NewApr==2,
+            "Hero gains 2nd attack per round at exactly Level 16 and reports APR 1 -> 2 in LevelUpNotice");
+        // Verify Egil reaches 2 APR at Level 6 (Advanced) or Level 5 (Original)
+        int egilAprTarget=CampaignEdition.Advanced ? 6 : 5;
+        progQ.Vitals.Reward(8,"Level","Increase",0,egilAprTarget-1,false);
+        var egilNotices=progQ.Vitals.DrainLevelUps();
+        Check(progQ.Vitals.Level(8)==egilAprTarget && progQ.Vitals.Development(8).Apr==2 &&
+              egilNotices.Length==1 && egilNotices[0].OldApr==1 && egilNotices[0].NewApr==2,
+            $"Egil reaches 2 APR at Level {egilAprTarget} with fixed 1 + level/aprLevels formula");
+        // Existing mid-campaign save with Hero at Level 16 and stale Apr=1 auto-syncs to Apr=2
+        var staleSaved=progQ.Vitals.Capture();
+        staleSaved[1]=staleSaved[1] with { Development=staleSaved[1].Development! with { Apr=1 } };
+        progQ.Vitals.Restore(staleSaved);
+        Check(!progQ.Vitals.HasPendingLevelUps && progQ.Vitals.Development(1).Apr==2 &&
+              progQ.Vitals.BattleProfile(CombatBattle.Profiles[1]).Apr==2,
+            "Existing Level 16+ saves with stale Apr=1 immediately receive 2 APR on load without fake level-up popups");
+
+        // Coalescing multiple XP rewards & combat victory LevelUpNotice emission
+        var xpQ=new Quest();
+        xpQ.Vitals.Reward(1,"Experience","Increase",0,200,false);
+        xpQ.Vitals.Reward(1,"Experience","Increase",0,500,false);
+        var coalesced=xpQ.Vitals.DrainLevelUps();
+        Check(coalesced.Length==1 && coalesced[0].OldLevel==1 && coalesced[0].NewLevel==xpQ.Vitals.Level(1) && coalesced[0].NewLevel>=3,
+            "Multiple XP rewards before drain coalesce into a single LevelUpNotice per member");
+        var vicQ=new Quest();
+        var vicBattle=new CombatBattle(vicQ,30,CombatDifficulty.Original,9);
+        vicBattle.Win();
+        vicQ.Vitals.Record(vicBattle);
+        Check(vicQ.Vitals.HasPendingLevelUps && vicQ.Vitals.PeekLevelUps()[0].MemberId==1 &&
+              vicQ.Vitals.PeekLevelUps()[0].NewLevel>1,
+            "Combat victory Record(battle) enqueues LevelUpNotice for leveled party survivors");
     }
 }

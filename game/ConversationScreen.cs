@@ -53,6 +53,11 @@ public partial class Expedition
                 ShowPage(page,_dialogue.Name(_speaker),reply.Text,_dialogue.Portrait(_speaker,PortraitsRedrawn),"Farewell",Farewell);
             };
         }
+        else if (reply.LeavesParty)
+        {
+            action="Dismiss";
+            next=()=> { AcknowledgeReply(confirmDismiss:true); ClosePage(); };
+        }
         else if (reply.EndsConversation)
         {
             action="Leave";
@@ -61,13 +66,23 @@ public partial class Expedition
         ShowPage(page,_dialogue.Name(_speaker),reply.Text,_speaker == 1 ? GrandfatherPortrait : _dialogue.Portrait(_speaker,PortraitsRedrawn),action,next);
     }
 
-    private void AcknowledgeReply(bool takeItems=false)
+    private void AcknowledgeReply(bool takeItems=false,bool confirmDismiss=false)
     {
         bool wasMember=_speaker<0 && Journal.Party.Contains(-_speaker);
         var reply=_pendingReply;
         _pendingReply=null;
-        if(reply!=null && (!reply.TakeItems || takeItems)) reply.Acknowledge();
+        if(reply!=null && (!reply.TakeItems || takeItems) && (!reply.LeavesParty || confirmDismiss)) reply.Acknowledge();
         if (_speaker<0) UpdateCompanionLocation(-_speaker,wasMember);
+    }
+
+    private void CancelDismiss()
+    {
+        _pendingReply=null;
+        _itemVerb="";
+        if (_speaker<0 && Journal.Party.Contains(-_speaker))
+            PresentReply("greeting",ResolveReply("Talk"),"Farewell",Farewell);
+        else
+            ClosePage();
     }
 
     private void SayKeyword(int id)
@@ -309,6 +324,7 @@ public partial class Expedition
 
     private void ConversationPanel(string page,string title,string words,string? portrait,string action,Action next)
     {
+        bool confirmDismiss=page=="party-reply" && _pendingReply?.LeavesParty==true;
         bool leaving=page=="farewell" || _pendingReply?.EndsConversation==true;
         bool choosing=_itemVerb.Length!=0;
         bool transferring=_itemVerb is "TransferGold" or "TransferFood";
@@ -365,6 +381,7 @@ public partial class Expedition
                     Redraw(_itemVerb,0);
                     return;
                 }
+                if (confirmDismiss) return;
                 SelectMember(id);
                 Redraw("");
             },
@@ -399,7 +416,7 @@ public partial class Expedition
 
         // Top-right: Scrollable dialogue speech panel (+ story primary prompt bar when relevant)
         var speechPanel=StoneUi.Panel(stage,speechX,pad,speechW,topH,inset:false,brass:true);
-        bool hasStoryAction=!choosing && (action!="Farewell" && action!="Leave" || _pendingReply?.TakeItems==true);
+        bool hasStoryAction=!choosing && (confirmDismiss || action!="Farewell" && action!="Leave" || _pendingReply?.TakeItems==true);
         int wellH=hasStoryAction ? topH-74 : topH-28;
         var speechWell=StoneUi.Well(speechPanel,14,14,speechW-28,wellH);
         _scroll=Put(speechWell,new ScrollContainer { HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled },12,10,speechW-52,wellH-20);
@@ -416,7 +433,21 @@ public partial class Expedition
         body.AddThemeConstantOverride("line_spacing",3);
         _scroll.AddChild(body);
 
-        if (hasStoryAction)
+        if (confirmDismiss)
+        {
+            string cancelLabel=GameText.T("Cancel   Esc");
+            string dismissLabel=GameText.T("Dismiss")+"   ↵";
+            int maxHalf=(speechW-38)/2;
+            int cancelW=Math.Clamp(cancelLabel.Length*9+40,154,maxHalf);
+            int dismissW=Math.Clamp(dismissLabel.Length*9+46,154,maxHalf);
+            int dismissX=speechW-14-dismissW;
+            int cancelX=dismissX-10-cancelW;
+            StoneUi.BarButton(speechPanel,cancelLabel,cancelX,topH-50,cancelW,36,CancelDismiss,
+                name:"ConversationCancel",translate:false);
+            StoneUi.BarButton(speechPanel,dismissLabel,dismissX,topH-50,dismissW,36,next,
+                name:"ConversationPrimary",danger:true,translate:false);
+        }
+        else if (hasStoryAction)
         {
             string cleanAction=GameText.T(action).Replace("„","\"").Replace("“","\"").Replace("”","\"");
             int bw=Math.Clamp(cleanAction.Length*9+58,164,speechW-28);
@@ -424,11 +455,18 @@ public partial class Expedition
                 name:"ConversationPrimary",accent:true,translate:false);
         }
 
-        // Bottom-left: Dictionary / Companion Backpack (Give/Show) / Gold & Rations Transfer
+        // Bottom-left: Dictionary / Companion Backpack (Give/Show) / Gold & Rations Transfer / Dismiss Confirmation
         var botLeftPanel=StoneUi.Panel(stage,pad,botY,leftBotW,botH,inset:false,brass:true);
         if (choosing && !transferring) botLeftPanel.AmberGlow=true;
 
-        if (!leaving && !choosing)
+        if (confirmDismiss)
+        {
+            StoneUi.Heading(botLeftPanel,"Dismiss companion?",18,16,leftBotW-36,24,14,StoneUi.Amber);
+            StoneUi.Rule(botLeftPanel,18,44,leftBotW-36);
+            StoneUi.Body(botLeftPanel,GameText.F($"Confirm to dismiss {title} from the party, or cancel to keep travelling together."),
+                18,58,leftBotW-36,80,13,StoneUi.Ivory,translate:false);
+        }
+        else if (!leaving && !choosing)
             DictionaryPanel(botLeftPanel,leftBotW,botH);
         else if (transferring)
             CompanionTransferPanel(botLeftPanel,leftBotW,botH,_itemVerb=="TransferGold",()=>Redraw(_itemVerb));
@@ -501,9 +539,9 @@ public partial class Expedition
                 Name:"ShowItem",Active:_itemVerb=="ShowItem",Disabled:empty);
         }
 
-        // (0,2) Farewell / Leave
-        tiles[2]=new StoneTileSpec(StoneUi.UiIcon("exit"),leaving ? "Leave" : "Farewell",
-            leaving ? next : Farewell,Name:"Leave",Shortcut:"Esc");
+        // (0,2) Farewell / Leave (on dismissal confirmation, safely cancels without dismissing)
+        tiles[2]=new StoneTileSpec(StoneUi.UiIcon("exit"),confirmDismiss ? "Cancel" : leaving ? "Leave" : "Farewell",
+            confirmDismiss ? CancelDismiss : leaving ? next : Farewell,Name:"Leave",Shortcut:"Esc");
 
         if (canAct)
         {
@@ -563,7 +601,7 @@ public partial class Expedition
             }
         }
 
-        if (!leaving)
+        if (!leaving && !confirmDismiss)
         {
             // (2,0) Dictionary / Word list
             tiles[6]=new StoneTileSpec(StoneUi.UiIcon("wordlist"),"Dictionary",()=>Redraw(""),
@@ -720,7 +758,7 @@ public partial class Expedition
         if (CombatActive && Page is "options" or "console" or "inventory" or "character-sheet") { SyncAllCombatInventories(); DrawCombat(); return; }
         var afterLoot=Page=="battle-loot" ? _leaveLoot:null;
         if(Page=="battle-loot") _leaveLoot=null;
-        var passage=_pendingReply?.Passage;
+        var passage=_pendingReply is { LeavesParty: true } ? null : _pendingReply?.Passage;
         if (_pendingReply!=null) AcknowledgeReply();
         RemoveOverlay();
         _pendingReply = null;
@@ -736,6 +774,7 @@ public partial class Expedition
         FinishStoryWindow();
         if (passage!=null && GoTo(passage.MapId,passage.Cell,passage.Facing)) TryStoryStep(passage.MapId,passage.Cell);
         afterLoot?.Invoke();
+        TryShowPendingLevelUps();
     }
 
     private void RemoveOverlay(bool refreshParty = true)

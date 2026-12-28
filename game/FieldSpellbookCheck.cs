@@ -53,9 +53,20 @@ public partial class RouteCheck
         v.SetRemains(1,CombatCondition.None,true);
         v.SetRemains(8,CombatCondition.DeadCorpse); v.Rest(6);
         v.Reward(6,"Skill","Decrease",9,65535,false); g.ExecuteCommand("godmode 0");
-        await SelectSpell(15); await Click("CastFieldSpell"); await SelectSpell(16); await Click("CastFieldSpell");
-        Check(v.Current(8).Hp==0 && v.Current(8).Conditions.HasFlag(CombatCondition.DeadDust),
-            "At Use Magic 0 a failed revival burns the body; a failed Change Ashes then leaves dust");
+        var prevDiff=g.CurrentDifficulty;
+        try
+        {
+            g.CurrentDifficulty=CombatDifficulty.Story;
+            await SelectSpell(15); await Click("CastFieldSpell");
+            Check(v.Current(8).Hp==1 && !v.Current(8).Conditions.HasFlag(CombatCondition.DeadCorpse),
+                "At Use Magic 0 on Story difficulty, Wake the Dead succeeds without godmode (100% cast chance)");
+            v.SetRemains(8,CombatCondition.DeadCorpse); v.Rest(6);
+            g.CurrentDifficulty=CombatDifficulty.Hard;
+            await SelectSpell(15); await Click("CastFieldSpell"); await SelectSpell(16); await Click("CastFieldSpell");
+            Check(v.Current(8).Hp==0 && v.Current(8).Conditions.HasFlag(CombatCondition.DeadDust),
+                "At Use Magic 0 on Hard difficulty a failed revival burns the body; a failed Change Ashes then leaves dust");
+        }
+        finally { g.CurrentDifficulty=prevDiff; }
         await Tap(Key.Escape);
         Check(g.Page=="camp","Escape from camp magic returns to the same camp");
         await Tap(Key.Escape);

@@ -44,7 +44,8 @@ internal sealed partial class CombatBattle
         if(item) actor.UseCastingItem(order.SpellId);
         else actor.Sp-=spell.Cost;
         if(item || order.BlinkSourceCell>=0) ClearOrder(actor);
-        if (!item && (!GodMode || actor.Enemy) && _random.Next(100)>=Chance(actor,actor.Source.Cast))
+        int castChance=SpellCastHitChance(actor.Enemy,actor.Source.Cast,Difficulty);
+        if (!item && (!GodMode || actor.Enemy) && castChance<100 && _random.Next(100)>=castChance)
         { Log(GameText.F($"{actor.Name} fails to cast {spell.Name}."),actor,aim,CombatOrderKind.Cast); return; }
         if(spell.Id==39)
         {

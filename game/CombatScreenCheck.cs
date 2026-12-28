@@ -239,6 +239,45 @@ public partial class RouteCheck
         await Compare(300,104,0,new(4,2),12,"forest-moon-day");
         await Compare(300,104,0,new(4,2),19,"forest-moon-twilight");
         await Compare(300,104,0,new(4,2),22,"forest-moon-night");
+
+        // Verify Combat Victory golden Level-Up banner + automatic post-combat Dusk Stone Level-Up dialog!
+        g.AbandonCombat();
+        var savedVitalsLvl = g.Journal.Vitals.Capture();
+        bool savedSuppressLvl = g.SuppressAutoLevelUpPopup;
+        var heroDev = g.Journal.Vitals.Development(1);
+        var heroGrowth = CombatBattle.Profiles[1].Growth!;
+        int nextXp = heroGrowth.Factor * (heroDev.Level + 1) * (heroDev.Level + 2) / 2;
+        int gapXp = Math.Max(0, nextXp - heroDev.Experience - 1);
+        if (gapXp > 0) g.Journal.Vitals.Reward(1, "Experience", "Increase", 0, gapXp, false);
+        g.Journal.Vitals.ClearPendingLevelUps();
+
+        var lvlBattle = new CombatBattle(g.Journal, 30, CombatDifficulty.Story, 19);
+        g.OpenCombat(lvlBattle, _ => {});
+        await Frames(2);
+        g.WinCombat();
+        await Frames(2);
+        var lvlBanner = g.FindChildren("CombatVictoryLevelUpBanner", "", true, false).OfType<Control>().FirstOrDefault(c => c.IsVisibleInTree());
+        Check(lvlBattle.Outcome == CombatOutcome.Victory && lvlBattle.Experience > 0 && lvlBanner != null
+            && g.CombatLogLines.Any(l => l.Contains("★", StringComparison.Ordinal)),
+            $"Combat Victory renders golden Level-Up banner and log notice when combat XP crosses a level threshold (tip='{lvlBanner?.TooltipText}').");
+        await Capture("combat-victory-levelup");
+
+        g.SuppressAutoLevelUpPopup = false;
+        CombatClick("CombatContinue");
+        await Frames(3);
+        Check(g.Page == "level-up"
+            && g.FindChildren("LevelUpPanel", "", true, false).OfType<Control>().Any(c => c.IsVisibleInTree())
+            && g.FindChildren("LevelUpCard1", "", true, false).OfType<Control>().Any(c => c.IsVisibleInTree()),
+            "Closing Combat Victory automatically opens the prominent Dusk Stone Level-Up dialog for leveled companions.");
+        await Tap(Key.Enter);
+        await Frames(2);
+        Check(g.Page == "" && !g.Journal.Vitals.HasPendingLevelUps,
+            "Pressing Enter dismisses the post-combat Level-Up dialog cleanly.");
+
+        g.SuppressAutoLevelUpPopup = savedSuppressLvl;
+        g.Journal.Vitals.Restore(savedVitalsLvl);
+        g.Journal.Vitals.ClearPendingLevelUps();
+        g.RefreshParty();
     }
 
     // Click through an actual fight in the rescue fixture. Retain valid orders

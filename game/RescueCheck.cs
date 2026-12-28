@@ -104,16 +104,20 @@ public partial class RouteCheck
             await MeetReg();
         }
         bool saved=false;
+        int preRegSpoils=0;
         await Ambush(next=>{
             if (saved || next.X!=14 || next.Y is <8 or >10) return;
+            preRegSpoils=q.Spoils.OnMap(280).Count();
             Checkpoint.Save(g);
             System.IO.File.WriteAllText(System.IO.Path.Combine(_out,"before-reg.json"),
                 System.Text.Json.JsonSerializer.Serialize(Checkpoint.Capture(g) with {NativeFiles=null}));
             saved=true;
         });
+        bool NoRegSpoils()=>q.Spoils.OnMap(280).Count()==preRegSpoils &&
+            q.Spoils.OnMap(280).All(p=>!p.Stock.Slots.Any(s=>s.Id==284));
         Check(saved,"Recorded the prepared journey facing the threshold of Reg’s room");
         await Tap(Key.F9);
-        Check(!g.CombatActive && !q.Events.EventDisabled(280,9) && !q.Inventory.HasItem(284) && !q.Spoils.OnMap(280).Any(),
+        Check(!g.CombatActive && !q.Events.EventDisabled(280,9) && !q.Inventory.HasItem(284) && NoRegSpoils(),
             "Loading during the ambush restores the pre-fight checkpoint without loot or progression");
         await Ambush();
         await RescueDifficulty(CombatDifficulty.Original);
@@ -126,14 +130,14 @@ public partial class RouteCheck
         }
         Check(attempt.Outcome==CombatOutcome.Defeat,"Reg defeats the party on Original when it gives no orders");
         CombatClick("CombatContinue"); await Frames(2);
-        Check(g.Page=="game-over" && g.Sound.Song==Expedition.GameOverSong && !q.Events.CharacterHidden(280,5,true) && !q.Spoils.OnMap(280).Any(),
+        Check(g.Page=="game-over" && g.Sound.Song==Expedition.GameOverSong && !q.Events.CharacterHidden(280,5,true) && NoRegSpoils(),
             "Combat defeat opens the Game Over screen with song 32 and leaves Reg alive");
         await Capture("game-over-combat");
         await Tap(Key.F10); await Tap(Key.Escape);
         Check(g.Page=="game-over" && g.Sound.Song==Expedition.GameOverSong,
             "Closing settings from Game Over returns cleanly to Game Over with song 32 still playing");
         await Tap(Key.F9); await Frames(2);
-        Check(g.Page=="" && !g.CombatActive && g.Sound.Song!=Expedition.GameOverSong && !q.Events.EventDisabled(280,9) && !q.Spoils.OnMap(280).Any(),
+        Check(g.Page=="" && !g.CombatActive && g.Sound.Song!=Expedition.GameOverSong && !q.Events.EventDisabled(280,9) && NoRegSpoils(),
             "Quick Load (F9) from Game Over reloads the pre-fight Quicksave and restores map music");
         await Ambush();
         Check(g.ActiveBattle?.Round==1 && g.ActiveBattle.Units.Where(u=>!u.Enemy).All(u=>(u.Hp,u.Sp)==startingVitals[u.Id]),

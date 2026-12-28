@@ -8,10 +8,39 @@ internal sealed record CombatVitals(int Hp,int Sp,int? Ammo=null,int BattleExper
 internal sealed partial class PartyVitals
 {
     readonly Dictionary<int,CombatVitals> _members=new();
+    readonly List<LevelUpNotice> _pendingLevelUps=new();
     readonly InventoryState _pack;
     internal PartyVitals(InventoryState pack)=>_pack=pack;
     internal event Action? Changed;
     internal CombatVitals? Get(int id)=>_members.GetValueOrDefault(id);
+    internal bool HasPendingLevelUps=>_pendingLevelUps.Count>0;
+    internal IReadOnlyList<LevelUpNotice> PeekLevelUps()=>_pendingLevelUps;
+    internal LevelUpNotice[] DrainLevelUps()
+    {
+        if (_pendingLevelUps.Count==0) return [];
+        var items=_pendingLevelUps.ToArray();
+        _pendingLevelUps.Clear();
+        return items;
+    }
+    internal void ClearPendingLevelUps()=>_pendingLevelUps.Clear();
+    string MemberTitle(int id)=>(_pack.ActiveParty?.Describe(id)??PartyRoster.Get(id)).Title;
+    void EnqueueLevelUp(LevelUpNotice notice)
+    {
+        int existing=_pendingLevelUps.FindIndex(n=>n.MemberId==notice.MemberId);
+        if (existing>=0)
+        {
+            var prev=_pendingLevelUps[existing];
+            _pendingLevelUps[existing]=new(
+                notice.MemberId,notice.Name,
+                prev.OldLevel,notice.NewLevel,
+                prev.HpGain+notice.HpGain,
+                prev.SpGain+notice.SpGain,
+                prev.SlpGain+notice.SlpGain,
+                prev.TpGain+notice.TpGain,
+                prev.OldApr,notice.NewApr);
+        }
+        else _pendingLevelUps.Add(notice);
+    }
     internal void Record(CombatBattle battle)
     {
         battle.CommitBuffs();
@@ -24,7 +53,8 @@ internal sealed partial class PartyVitals
             var record=old with {Hp=member.Hp,Sp=member.Sp,Ammo=member.Id==1 ? null : member.Ammo,
                 Conditions=member.Conditions&(CombatCondition)0xff72,BattleExperience=old.BattleExperience+earned,
                 Bag=member.Id==1 ? null : member.Bag.ToArray(),Worn=member.Id==1 ? null : member.Worn.ToArray()};
-            _members[member.Id]=Gain(member.Id,record,earned,Random.Shared);
+            _members[member.Id]=Gain(member.Id,record,earned,Random.Shared,0,MemberTitle(member.Id),out var levelUp);
+            if (levelUp!=null) EnqueueLevelUp(levelUp);
             if (member.Id==1 && earned>0) _pack.EarnReward("Experience",earned);
         }
         Changed?.Invoke();
@@ -254,6 +284,7 @@ internal sealed partial class PartyVitals
     internal void Restore(Dictionary<int,CombatVitals>? save)
     {
         _members.Clear();
+        _pendingLevelUps.Clear();
         if (save!=null) foreach (var pair in save) _members.Add(pair.Key,pair.Value);
         Changed?.Invoke();
     }

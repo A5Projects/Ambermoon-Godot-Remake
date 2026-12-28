@@ -635,32 +635,10 @@ internal sealed partial class InventoryScreen
             topRow.AddChild(iconBox);
             InventorySurface.Image(iconBox, InventorySurface.Icon(item.GraphicIndex), 2, 2, 48, 48);
 
-            var statParts = new System.Collections.Generic.List<string>
-            {
-                GameText.F($"{item.Kind}  ·  {item.Weight} g  ·  {item.Price} {GameText.T("gold")}")
-            };
-            var combatStats = new System.Collections.Generic.List<string>();
-            if (item.Damage != 0) combatStats.Add(GameText.F($"ATK {item.Damage}"));
-            if (item.Defense != 0) combatStats.Add(GameText.F($"DEF {item.Defense}"));
-            if (item.Hands == 2) combatStats.Add(GameText.T("2-handed"));
-            if (item.Hp != 0) combatStats.Add(GameText.F($"HP {(item.Hp > 0 ? "+" : "")}{item.Hp}"));
-            if (item.Sp != 0) combatStats.Add($"SP {(item.Sp > 0 ? "+" : "")}{item.Sp}");
-            if (CombatBattle.Equipment.TryGetValue(item.Id, out var gear))
-            {
-                if (gear.Attack != 0) combatStats.Add(GameText.F($"M-ATK {(gear.Attack > 0 ? "+" : "")}{gear.Attack}"));
-                if (gear.Defense != 0) combatStats.Add(GameText.F($"M-DEF {(gear.Defense > 0 ? "+" : "")}{gear.Defense}"));
-                string[] attrLabels = ["Str", "Int", "Dex", "Spd", "Sta", "Cha", "Luc", "AntiM"];
-                if (gear.Attr >= 0 && gear.Attr < attrLabels.Length && gear.AttrValue != 0)
-                    combatStats.Add($"{GameText.T(attrLabels[gear.Attr])} {(gear.AttrValue > 0 ? "+" : "")}{gear.AttrValue}");
-                if (gear.Skill >= 0 && gear.Skill < CampaignServices.Skills.Length && gear.SkillValue != 0)
-                    combatStats.Add($"{GameText.T(CampaignServices.Skills[gear.Skill])} {(gear.SkillValue > 0 ? "+" : "")}{gear.SkillValue}");
-            }
-            if (combatStats.Count > 0) statParts.Add(string.Join("  ·  ", combatStats));
-            var flagParts = new System.Collections.Generic.List<string>();
-            if ((selected.Flags & 2) != 0) flagParts.Add(GameText.T("Broken"));
-            if ((selected.Flags & 4) != 0) flagParts.Add(GameText.T("Cursed"));
-            if ((selected.Flags & 1) == 0 && (item.MaxCharges > 0 || item.Type == "MagicalItem")) flagParts.Add(GameText.T("Unidentified"));
-            if (flagParts.Count > 0) statParts.Add(string.Join("  ·  ", flagParts));
+            var details = DescribeItem(item, selected, member, treatAsIdentified: false, hideUnidentifiedMagic: false, includePrice: true);
+            var statParts = new System.Collections.Generic.List<string> { details.MetaLine };
+            if (details.StatsLine.Length > 0) statParts.Add(details.StatsLine);
+            if (details.FlagsLine.Length > 0) statParts.Add(details.FlagsLine);
 
             var coreLbl = new Label
             {
@@ -676,39 +654,35 @@ internal sealed partial class InventoryScreen
             topRow.AddChild(coreLbl);
 
             // Spell / Effect & Charges line (shows what charged items like Firebrand, Lantern, Rings, Potions, and Scrolls cast!)
-            string spellLine = FormatItemSpell(item, selected);
-            if (spellLine.Length > 0)
+            if (details.SpellLine.Length > 0)
             {
                 var spLbl = new Label
                 {
                     Name = "ItemSpellInfo",
-                    Text = spellLine,
+                    Text = details.SpellLine,
                     AutowrapMode = TextServer.AutowrapMode.WordSmart,
                     SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
                     MouseFilter = Control.MouseFilterEnum.Ignore
                 };
                 spLbl.AddThemeFontSizeOverride("font_size", 12);
-                spLbl.AddThemeColorOverride("font_color", item.Type == "Potion" ? StoneUi.Good : StoneUi.Mana);
+                spLbl.AddThemeColorOverride("font_color", details.SpellColor);
                 spLbl.AddThemeConstantOverride("line_spacing", 2);
                 stack.AddChild(spLbl);
             }
 
             // Allowed Classes & Gender (matching classic Ambermoon inspect)
-            bool showEligibility = item.EquipmentSlot != "None" || item.Type == "SpellScroll"
-                || (item.Classes & 0x1FF) != 0x1FF || item.Genders != 3;
-            if (showEligibility)
+            if (details.ClassesLine.Length > 0)
             {
-                var (classText, ownerCanUse) = FormatItemEligibility(item, member);
                 var clsLbl = new Label
                 {
                     Name = "ItemClassesInfo",
-                    Text = classText,
+                    Text = details.ClassesLine,
                     AutowrapMode = TextServer.AutowrapMode.WordSmart,
                     SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
                     MouseFilter = Control.MouseFilterEnum.Ignore
                 };
                 clsLbl.AddThemeFontSizeOverride("font_size", 12);
-                clsLbl.AddThemeColorOverride("font_color", ownerCanUse ? StoneUi.Sage : StoneUi.Warn);
+                clsLbl.AddThemeColorOverride("font_color", details.OwnerEligible ? StoneUi.Sage : StoneUi.Warn);
                 clsLbl.AddThemeConstantOverride("line_spacing", 2);
                 stack.AddChild(clsLbl);
             }
@@ -773,6 +747,91 @@ internal sealed partial class InventoryScreen
         StoneUi.BarButton(rightPanel, useLabel, 22 + btnW, actY, rightW - 36 - btnW, 38,
             () => { if (_selected >= 0) { if (!_worn && canUseOnMap && isEquippable) EquipFromPack(_selected); else Use(_worn, _selected); } },
             name: "UseItem", disabled: useDisabled, accent: true);
+    }
+
+    internal sealed record ItemInspectDetails(
+        string MetaLine,
+        string StatsLine,
+        string FlagsLine,
+        string SpellLine,
+        Color SpellColor,
+        string ClassesLine,
+        bool OwnerEligible);
+
+    internal static ItemInspectDetails DescribeItem(ItemDefinition item, InventorySlot slot, Companion owner,
+        bool treatAsIdentified = false, bool hideUnidentifiedMagic = false, bool includePrice = true)
+    {
+        static string Signed(int v) => v > 0 ? "+" + v : v.ToString();
+
+        string metaLine = includePrice
+            ? GameText.F($"{item.Kind}  ·  {item.Weight} g  ·  {item.Price} {GameText.T("gold")}")
+            : GameText.F($"{item.Kind}  ·  {item.Weight} g");
+
+        bool hasGear = CombatBattle.Equipment.TryGetValue(item.Id, out var gear);
+        bool hasMagic = item.Hp != 0 || item.Sp != 0
+            || (item.SpellIndex > 0 && item.Type != "NormalItem")
+            || item.MaxCharges > 0
+            || (hasGear && (gear!.Attack != 0 || gear.Defense != 0 || gear.AttrValue != 0 || gear.SkillValue != 0));
+        bool isIdentified = treatAsIdentified || (slot.Flags & 1) != 0;
+        bool concealMagic = hideUnidentifiedMagic && !isIdentified
+            && (item.EquipmentSlot != "None" || item.Type == "MagicalItem") && hasMagic;
+
+        var stats = new System.Collections.Generic.List<string>();
+        if (item.Damage != 0) stats.Add(GameText.F($"ATK {item.Damage}"));
+        if (item.Defense != 0) stats.Add(GameText.F($"DEF {item.Defense}"));
+        if (item.Hands == 2) stats.Add(GameText.T("2-handed"));
+        else if (item.Hands == 1 && item.Type is "CloseRangeWeapon" or "LongRangeWeapon" or "Shield")
+            stats.Add(GameText.T("1-handed"));
+        if (item.Fingers == 1) stats.Add(GameText.T("1 finger"));
+        else if (item.Fingers > 1) stats.Add(GameText.F($"{item.Fingers} fingers"));
+
+        if (!concealMagic)
+        {
+            if (hasGear)
+            {
+                if (gear!.Attack != 0) stats.Add(GameText.F($"M-ATK {Signed(gear.Attack)}"));
+                if (gear.Defense != 0) stats.Add(GameText.F($"M-DEF {Signed(gear.Defense)}"));
+            }
+            if (item.Hp != 0) stats.Add(GameText.F($"HP {Signed(item.Hp)}"));
+            if (item.Sp != 0) stats.Add(GameText.F($"SP {Signed(item.Sp)}"));
+            if (hasGear)
+            {
+                string[] attrLabels = ["Str", "Int", "Dex", "Spd", "Sta", "Cha", "Luc", "AntiM"];
+                if (gear!.Attr >= 0 && gear.Attr < attrLabels.Length && gear.AttrValue != 0)
+                    stats.Add($"{GameText.T(attrLabels[gear.Attr])} {Signed(gear.AttrValue)}");
+                if (gear.Skill >= 0 && gear.Skill < CampaignServices.Skills.Length && gear.SkillValue != 0)
+                    stats.Add($"{GameText.T(CampaignServices.Skills[gear.Skill])} {Signed(gear.SkillValue)}");
+            }
+        }
+        if (hasGear)
+        {
+            if (gear!.Penalty1 >= 0 && gear.Penalty1 < CampaignServices.Skills.Length && gear.Value1 != 0)
+                stats.Add($"{GameText.T(CampaignServices.Skills[gear.Penalty1])} -{Math.Abs(gear.Value1)}");
+            if (gear.Penalty2 >= 0 && gear.Penalty2 < CampaignServices.Skills.Length && gear.Value2 != 0)
+                stats.Add($"{GameText.T(CampaignServices.Skills[gear.Penalty2])} -{Math.Abs(gear.Value2)}");
+        }
+
+        var flags = new System.Collections.Generic.List<string>();
+        if ((slot.Flags & 2) != 0) flags.Add(GameText.T("Broken"));
+        if ((slot.Flags & 4) != 0) flags.Add(GameText.T("Cursed"));
+        if (!isIdentified && (concealMagic || item.MaxCharges > 0 || item.Type == "MagicalItem"))
+            flags.Add(GameText.T("Unidentified"));
+
+        string spellLine = concealMagic
+            ? GameText.T("Unidentified — magic properties hidden")
+            : FormatItemSpell(item, slot);
+        Color spellColor = concealMagic ? StoneUi.Amber
+            : item.Type == "Potion" ? StoneUi.Good : StoneUi.Mana;
+
+        bool showEligibility = item.EquipmentSlot != "None" || item.Type == "SpellScroll"
+            || (item.Classes & 0x1FF) != 0x1FF || item.Genders != 3;
+        string classesLine = "";
+        bool eligible = true;
+        if (showEligibility)
+            (classesLine, eligible) = FormatItemEligibility(item, owner);
+
+        return new(metaLine, string.Join("  ·  ", stats), string.Join("  ·  ", flags),
+            spellLine, spellColor, classesLine, eligible);
     }
 
     private static string FormatItemSpell(ItemDefinition item, InventorySlot slot)

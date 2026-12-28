@@ -9,7 +9,11 @@ public partial class Expedition
     private ExplorerPreferences _preferences = null!;
     internal ExplorerPreferences? SessionPreferences { get; init; }
     internal ExpeditionAudio Sound => _sound;
-    internal CombatDifficulty CurrentDifficulty => _preferences.Difficulty;
+    internal CombatDifficulty CurrentDifficulty
+    {
+        get => _preferences.Difficulty;
+        set => _preferences.Difficulty = value;
+    }
     internal KeyBindings GetBindings() => _preferences.Bindings;
     internal bool BattleGodMode { get; private set; }
     bool _returnToDefeat;
@@ -21,6 +25,7 @@ public partial class Expedition
         Journal.Inventory.EquipmentMoved += PlayEquipSound;
         _preferences=SessionPreferences ?? ExplorerPreferences.ForSession();
         Journal.Vitals.DifficultyProvider = () => _preferences.Difficulty;
+        Items.DifficultyProvider = () => _preferences.Difficulty;
         var window = GetWindow();
         _preferences.ApplyDisplay(window, menuContext: Page != "" && Page != "combat", unfocused: !window.HasFocus());
         _preferences.ApplyVolume();
