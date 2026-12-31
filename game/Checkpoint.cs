@@ -54,6 +54,27 @@ internal sealed record Checkpoint(int Format, int Map, int HouseX, int HouseY, i
         return slot==null ? null : NativeSaveSlots.Import(slot.Directory);
     }
 
+    // Native 3D saves encode a tile, not the precise position beside a prop.
+    // Keep exact poses intact. If no sample fits, normal validation rejects the load.
+    internal static Vector2 ResolveFeet(Vector2 feet, Func<Vector2,bool> canStand)
+    {
+        var tile=feet.Floor();
+        if (!feet.IsFinite() || feet!=tile+Vector2.One*.5f || canStand(feet)) return feet;
+        var best=feet;
+        int nearest=int.MaxValue;
+        for (int y=-31;y<=31;y++)
+        for (int x=-31;x<=31;x++)
+        {
+            int distance=x*x+y*y;
+            if (distance==0 || distance>=nearest) continue;
+            var sample=feet+new Vector2(x,y)/64f;
+            if (sample.Floor()!=tile || !canStand(sample)) continue;
+            best=sample;
+            nearest=distance;
+        }
+        return best;
+    }
+
     internal bool Apply(Expedition game)
     {
         var cell = new Vector2I(HouseX,HouseY);
@@ -102,8 +123,12 @@ internal sealed record Checkpoint(int Format, int Map, int HouseX, int HouseY, i
                 quest.Events.SetEventBit((259-1)*64+10,true);
             }
         }
-        if (!game.House.IsWalkable(cell) || Town!=null && !game.LoadTown().CanStand(new(Town.X,Town.Y)) ||
-            !game.Cellar.CanRestorePose(new Vector2(CellarX,CellarY),Heading,StoneOpened) ||
+        var townFeet=Town==null ? Vector2.Zero : ResolveFeet(new(Town.X,Town.Y),game.LoadTown().CanStand);
+        var cellarFeet=new Vector2(CellarX,CellarY);
+        if (Map==259)
+            cellarFeet=ResolveFeet(cellarFeet,p=>game.Cellar.CanRestorePose(p,Heading,StoneOpened));
+        if (!game.House.IsWalkable(cell) || Town!=null && !game.LoadTown().CanStand(townFeet) ||
+            !game.Cellar.CanRestorePose(cellarFeet,Heading,StoneOpened) ||
             World!=null && !game.RestoreWorld(World.Id,World,onWorld))
         {
             quest.Party.Restore(previousParty,previousLanguages,previousClock);
@@ -113,11 +138,11 @@ internal sealed record Checkpoint(int Format, int Map, int HouseX, int HouseY, i
             game.RefreshParty();
             return false;
         }
-        game.Cellar.RestorePoseWithPitch(new Vector2(CellarX,CellarY),Heading,StoneOpened,CellarPitch);
+        game.Cellar.RestorePoseWithPitch(cellarFeet,Heading,StoneOpened,CellarPitch);
         game.TownFromWorld = Map == 263 && World != null;
         if (Town != null)
         {
-            game.Town!.RestorePose(new(Town.X,Town.Y),Town.Heading,Town.Pitch);
+            game.Town!.RestorePose(townFeet,Town.Heading,Town.Pitch);
             game.Town.People.Elapsed = Town.Elapsed;
         }
         game.House.RestorePose(cell,Facing);

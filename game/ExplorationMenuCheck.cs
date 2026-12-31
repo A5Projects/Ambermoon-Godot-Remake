@@ -87,15 +87,15 @@ public partial class RouteCheck
                 await Frames(2);
             }
 
-            infoPayload="""[{"tag_name":"v0.4.0","draft":false,"prerelease":true,"html_url":"https://github.com/A5Projects/Ambermoon-Godot-Remake/releases/tag/v0.4.0"}]""";
+            infoPayload="""[{"tag_name":"v0.5.0","draft":false,"prerelease":true,"html_url":"https://github.com/A5Projects/Ambermoon-Godot-Remake/releases/tag/v0.5.0"}]""";
             await Click("InfoCheckUpdates");
             await WaitInfoUpdate();
             Check(infoFetches==1 && !infoCheck.Disabled && infoStatus.Visible && infoStatus.Disabled &&
                   infoStatus.Text==GameText.F($"Up to date (v{UpdateChecker.CurrentVersion})"),
                 $"Info manual update check shows UpToDate status ('{infoStatus.Text}')");
 
-            string sampleTag="v0.4.1";
-            infoPayload="""[{"tag_name":"v0.4.1","draft":false,"prerelease":true,"html_url":"https://github.com/A5Projects/Ambermoon-Godot-Remake/releases/tag/v0.4.1"}]""";
+            string sampleTag="v0.5.1";
+            infoPayload="""[{"tag_name":"v0.5.1","draft":false,"prerelease":true,"html_url":"https://github.com/A5Projects/Ambermoon-Godot-Remake/releases/tag/v0.5.1"}]""";
             await Click("InfoCheckUpdates");
             await WaitInfoUpdate();
             Check(infoFetches==2 && !infoCheck.Disabled && infoStatus.Visible && !infoStatus.Disabled &&
@@ -106,7 +106,7 @@ public partial class RouteCheck
                 $"Info manual update check shows clickable UpdateAvailable link without overlapping footer/header controls ('{infoStatus.Text}')");
             await Capture("info-update-available");
             await Click("InfoUpdateStatus");
-            Check(infoOpenedUrl=="https://github.com/A5Projects/Ambermoon-Godot-Remake/releases/tag/v0.4.1",
+            Check(infoOpenedUrl=="https://github.com/A5Projects/Ambermoon-Godot-Remake/releases/tag/v0.5.1",
                 "Clicking InfoUpdateStatus opens the exact GitHub release URL");
 
             infoFail=true;
@@ -115,6 +115,46 @@ public partial class RouteCheck
             Check(infoFetches==3 && !infoCheck.Disabled && infoStatus.Visible && infoStatus.Disabled &&
                   infoStatus.Text==GameText.T("Could not check for updates"),
                 $"Info manual update check reports Failed cleanly and allows retry ('{infoStatus.Text}')");
+
+            var infoKbTab = Visible<Button>("InfoKeyboardTab");
+            var infoPadTab = Visible<Button>("InfoControllerTab");
+            Check(infoKbTab.Disabled && !infoPadTab.Disabled &&
+                  infoKbTab.Text == GameText.T("Keyboard") && infoPadTab.Text == GameText.T("Controller"),
+                "Info opens on Keyboard tab with localized Keyboard / Controller switcher.");
+            await Capture("info-keyboard");
+
+            await Click("InfoControllerTab");
+            await Frames(3);
+            var diagram = Visible<XboxControllerDiagram>("XboxControllerDiagram");
+            var padStatus = Visible<Label>("InfoControllerStatus");
+            var diagramRect = diagram.GetGlobalRect();
+            string[] calloutIds = ["LT", "LB", "LS", "DPad", "Back", "Start", "RB", "Y", "B", "A", "X", "RS"];
+            var calloutRects = new System.Collections.Generic.List<Rect2>(calloutIds.Length);
+            bool allInside = true, noOverlap = true, noTrunc = true;
+            foreach (string cid in calloutIds)
+            {
+                var box = Visible<Control>("PadCallout_" + cid);
+                var rect = box.GetGlobalRect();
+                if (rect.Position.X < diagramRect.Position.X - 1f || rect.Position.Y < diagramRect.Position.Y - 1f ||
+                    rect.End.X > diagramRect.End.X + 1f || rect.End.Y > diagramRect.End.Y + 1f)
+                    allInside = false;
+                foreach (var prev in calloutRects)
+                    if (prev.Intersects(rect)) noOverlap = false;
+                calloutRects.Add(rect);
+                var descLbl = Visible<Label>("PadCalloutDesc_" + cid);
+                float txtW = descLbl.GetThemeFont("font").GetStringSize(descLbl.Text, HorizontalAlignment.Left, -1, descLbl.GetThemeFontSize("font_size")).X;
+                if (txtW > descLbl.Size.X + 1f) noTrunc = false;
+            }
+            Check(infoPadTab.Disabled && !infoKbTab.Disabled && allInside && noOverlap && noTrunc &&
+                  padStatus.Text == GameText.T("Controller support: On · Change in Options → Controls") &&
+                  infoVer.IsVisibleInTree() && infoRepo.IsVisibleInTree() &&
+                  Visible<Button>("OpenKeybindings").IsVisibleInTree() && infoCheck.IsVisibleInTree() && infoLeave.IsVisibleInTree(),
+                $"Info Controller tab renders Xbox diagram with all 12 unclipped/non-overlapping callouts and intact header/footer ('{padStatus.Text}').");
+            await Capture("info-controller");
+
+            await Click("InfoKeyboardTab");
+            await Frames(2);
+            Check(infoKbTab.Disabled && !infoPadTab.Disabled, "Info Keyboard tab switches back cleanly from Controller diagram.");
         }
         finally
         {

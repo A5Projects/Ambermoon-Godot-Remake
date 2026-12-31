@@ -72,6 +72,81 @@ public partial class RouteCheck
         PressPartyButton("Use"); await Frames(2);
         Check(travel.CanWindGate && !q.Inventory.HasItem(134),"Activating the original wind chain from inventory unlocks wind gates");
         await Tap(Key.Escape);
+
+        // Item #5: Eagle flute summon + dismount via normal Transport key (F), Space, and Right-click on dry land,
+        // while safely blocking dismount over open water and impassable mountains/forests.
+        var eagleMap=WorldAtlas.Map(171);
+        bool IsSafeDryCell(Vector2I c)=>eagleMap.Contains(c) && travel.Allows(eagleMap,c,TravelMode.Walk) &&
+            eagleMap.Pose[eagleMap.Index(c)]!=7 && travel.At(eagleMap.Id,c.X,c.Y)==null &&
+            WorldAtlas.EventAt(eagleMap.Id,c,q.Events)==null && WorldAtlas.ExitAt(eagleMap.Id,c,q)==null;
+        Vector2I dryCell=default, dryNeighbor=default, waterCell=default, impassableCell=default;
+        bool hasDry=false, hasWater=false, hasImpassable=false;
+        for (int y=1;y<eagleMap.Height-1;y++)
+        {
+            for (int x=1;x<eagleMap.Width-1;x++)
+            {
+                var c=new Vector2I(x,y);
+                if (!hasDry && IsSafeDryCell(c) && IsSafeDryCell(c+Vector2I.Right))
+                { dryCell=c; dryNeighbor=c+Vector2I.Right; hasDry=true; }
+                if (!hasWater && eagleMap.Pose[eagleMap.Index(c)]==7 && travel.Allows(eagleMap,c,TravelMode.Eagle) &&
+                    travel.At(eagleMap.Id,c.X,c.Y)==null)
+                { waterCell=c; hasWater=true; }
+                if (!hasImpassable && !travel.Allows(eagleMap,c,TravelMode.Walk) && eagleMap.Pose[eagleMap.Index(c)]!=7 &&
+                    travel.Allows(eagleMap,c,TravelMode.Eagle) && travel.At(eagleMap.Id,c.X,c.Y)==null)
+                { impassableCell=c; hasImpassable=true; }
+            }
+        }
+        Check(hasDry && hasWater && hasImpassable,
+            $"Found dry ({dryCell}), water ({waterCell}), and impassable ({impassableCell}) tiles on map {eagleMap.Id} for Eagle checks");
+        Check(g.GoTo(eagleMap.Id,dryCell,0) && travel.Mode==TravelMode.Walk,"Stand on walkable dry land before calling the Eagle");
+        q.Inventory.TryGiveItem(155,1,out _); // Eagle Flute
+        int fluteSlot=Array.FindIndex(q.Inventory.Bag,s=>s.Id==155);
+        Check(fluteSlot>=0 && q.Inventory.Bag[fluteSlot].Charges>0,"Eagle flute enters inventory with usable charges");
+        await Tap(Key.I); await Frames(2);
+        for(int i=0;i<Math.Max(0,(fluteSlot-9)/3);i++) PressPartyButton("+");
+        var fluteBtn=g.FindChildren("Bag"+fluteSlot,"BaseButton",true,false).OfType<BaseButton>().First(b=>b.IsVisibleInTree());
+        fluteBtn.EmitSignal(BaseButton.SignalName.Pressed); await Frames(2);
+        PressPartyButton("Use"); await Frames(2);
+        Check(travel.Mode==TravelMode.Eagle && g.Page=="","Using the Eagle flute from inventory summons the Eagle cleanly");
+
+        // Over open water: F, Space, Mount HUD, and Right-click must all refuse dismount safely.
+        Check(g.GoTo(eagleMap.Id,waterCell,0) && travel.Mode==TravelMode.Eagle,"Fly Eagle over open water");
+        Check(travel.DismountFailure(eagleMap,waterCell)=="There is no landing here." &&
+            g.World!.TransportOption()==null && !g.World.CanQuickToggleTransport,
+            "Eagle refuses landing over open water (TransportOption=null, Mount HUD disabled)");
+        await Tap(Key.F); await Tap(Key.Space);
+        Check(travel.Mode==TravelMode.Eagle,"Pressing F or Space over open water keeps the party safely airborne on the Eagle");
+
+        // Over impassable mountain/forest: dismount must also be safely refused.
+        Check(g.GoTo(eagleMap.Id,impassableCell,0) && travel.Mode==TravelMode.Eagle,"Fly Eagle over impassable land");
+        Check(travel.DismountFailure(eagleMap,impassableCell)=="There is no landing here." &&
+            g.World!.TransportOption()==null && !g.World.CanQuickToggleTransport,
+            "Eagle refuses landing over impassable mountains/forests");
+        await Tap(Key.F); await Tap(Key.Space);
+        Check(travel.Mode==TravelMode.Eagle,"Pressing F or Space over impassable terrain keeps the party safely on the Eagle");
+
+        // Over walkable dry land: F, Space, Right-click, and mid-step F all dismount cleanly to Walk.
+        Check(g.GoTo(eagleMap.Id,dryCell,0) && travel.Mode==TravelMode.Eagle,"Fly Eagle over walkable dry ground");
+        Check(travel.DismountFailure(eagleMap,dryCell)==null && g.World!.TransportOption()=="Dismount" && g.World.CanQuickToggleTransport,
+            "Eagle offers Dismount over walkable dry ground");
+        await Tap(Key.F);
+        Check(travel.Mode==TravelMode.Walk,"Normal Transport key (F) dismounts the Eagle cleanly onto dry land");
+
+        Check(travel.Summon("Eagle",eagleMap.Id) && travel.Mode==TravelMode.Eagle,"Re-summon Eagle for Space dismount check");
+        await Tap(Key.Space);
+        Check(travel.Mode==TravelMode.Walk,"Space dismounts the Eagle cleanly onto dry land");
+
+        Check(travel.Summon("Eagle",eagleMap.Id) && travel.Mode==TravelMode.Eagle,"Re-summon Eagle for Right-click dismount check");
+        await VehicleContext(dryCell,"Dismount");
+        Check(travel.Mode==TravelMode.Walk,"Right-click context menu offers Dismount and lands the Eagle cleanly");
+
+        Check(travel.Summon("Eagle",eagleMap.Id) && travel.Mode==TravelMode.Eagle,"Re-summon Eagle for mid-step F dismount check");
+        double eagleMidStep=House.WalkSeconds*WorldExplorer.SurfaceWalkScale*travel.WalkDurationScale*.4;
+        g.World!.Step(Vector2.Right,0,eagleMidStep);
+        await Tap(Key.F);
+        Check(travel.Mode==TravelMode.Walk && (Vector2I)g.World.Feet.Floor()==dryNeighbor,
+            "Pressing F mid-step while flying the Eagle snaps cleanly and lands onto dry ground");
+
         foreach (int p in new[]{1,2,3})
         {
             var sheet=GD.Load<Texture2D>($"res://art/transport/vehicles-{p}.png");

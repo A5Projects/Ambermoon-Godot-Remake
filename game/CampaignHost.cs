@@ -5,12 +5,17 @@ using Godot;
 
 public partial class CampaignHost : Control
 {
+    internal Expedition? ActiveExpedition { get; private set; }
+    private GamepadController? _gamepad;
+
     public override void _Ready()
     {
         ExplorerPreferences.ApplyStartupCap();
         GameCursor.ApplyDefault();
         MouseFilter=MouseFilterEnum.Ignore;
         GetWindow().Title="Ambermoon";
+        _gamepad = new GamepadController { Name = "GamepadController" };
+        AddChild(_gamepad);
         var args=OS.GetCmdlineUserArgs();
         string? check=args.FirstOrDefault(arg=>arg.StartsWith("--check=",StringComparison.Ordinal));
         var language=GameText.Parse(args.FirstOrDefault(arg=>arg.StartsWith("--language=",StringComparison.Ordinal))?[11..]);
@@ -119,6 +124,7 @@ public partial class CampaignHost : Control
 
     internal void ReturnToTitle(Expedition game)
     {
+        if (ActiveExpedition == game) ActiveExpedition = null;
         game.PrepareReturnToTitle();
         RemoveChild(game);
         game.QueueFree();
@@ -133,12 +139,14 @@ public partial class CampaignHost : Control
         try
         {
             started=state==null || game.RestoreJourney(state);
+            if (started) ActiveExpedition = game;
             return started ? game : null;
         }
         finally
         {
             if (!started)
             {
+                if (ActiveExpedition == game) ActiveExpedition = null;
                 RemoveChild(game);
                 game.QueueFree();
             }

@@ -57,8 +57,8 @@ internal readonly record struct SemVer(int Major, int Minor, int Patch, string P
 /// </summary>
 internal static class UpdateChecker
 {
-    internal const string CurrentVersion = "0.4.0";
-    internal const string CurrentVersionLabel = "v0.4.0 (Beta)";
+    internal const string CurrentVersion = "0.5.0";
+    internal const string CurrentVersionLabel = "v0.5.0 (Beta)";
     internal const string ReleasesApiUrl = "https://api.github.com/repos/A5Projects/Ambermoon-Godot-Remake/releases?per_page=10";
     internal const string ReleasesPageUrl = "https://github.com/A5Projects/Ambermoon-Godot-Remake/releases";
     private const string AllowedUrlPrefix = "https://github.com/A5Projects/Ambermoon-Godot-Remake/";

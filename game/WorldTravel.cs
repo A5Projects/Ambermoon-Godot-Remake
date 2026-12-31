@@ -119,11 +119,11 @@ public partial class Expedition
         bool previousFlight = explorer.Flying;
         explorer.Flying = visit.Flying;
         var feet = new Vector2(visit.X,visit.Y);
-        if (!explorer.Open(id,(Vector2I)feet.Floor(),Mathf.PosMod(Mathf.RoundToInt(visit.Heading/(Mathf.Pi/2)),4),feet)) {
+        if (!explorer.Open(id,(Vector2I)feet.Floor(),Mathf.PosMod(Mathf.RoundToInt(visit.Heading/(Mathf.Pi/2)),4),feet,restoring:true)) {
             explorer.Flying = previousFlight;
             return false;
         }
-        if (!explorer.RestorePose(feet,visit.Heading,visit.Pitch))
+        if (!explorer.RestorePose(explorer.Feet,visit.Heading,visit.Pitch))
         {
             explorer.Flying = previousFlight;
             if (previousMap > 0 && (explorer.Open(previousMap,(Vector2I)previousFeet.Floor(),
@@ -284,7 +284,7 @@ public partial class Expedition
     TradeScreen? _lootSheet;
     int _activeLootChestId;
     InventoryChestStock? _activeLootSpoils;
-    void ShowLoot(int chestId, bool removable, InventoryChestStock? stock = null, Action<InventoryChestStock>? update = null)
+    internal void ShowLoot(int chestId, bool removable, InventoryChestStock? stock = null, Action<InventoryChestStock>? update = null)
     {
         _activeLootChestId = stock == null ? chestId : 0;
         _activeLootSpoils = stock;

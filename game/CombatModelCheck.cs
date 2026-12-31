@@ -228,6 +228,7 @@ internal static class CombatModelCheck
         CampaignCombatModelCheck.Run();
         CombatMoraleCheck.Run();
         CheckV032DifficultyAndProgression();
+        CheckV041PlaytestFixes();
     }
 
     static void CheckV032DifficultyAndProgression()
@@ -425,5 +426,97 @@ internal static class CombatModelCheck
         Check(vicQ.Vitals.HasPendingLevelUps && vicQ.Vitals.PeekLevelUps()[0].MemberId==1 &&
               vicQ.Vitals.PeekLevelUps()[0].NewLevel>1,
             "Combat victory Record(battle) enqueues LevelUpNotice for leveled party survivors");
+    }
+
+    static void CheckV041PlaytestFixes()
+    {
+        static void Check(bool success,string detail)
+        {
+            if (!success) throw new InvalidOperationException(detail);
+            GD.Print("  "+detail);
+        }
+
+        // Item #3: Auto-Battle preserves already-given manual Round-1 orders without Advance() wiping them,
+        // fills unassigned companions without colliding with manual Move destinations, and transitions into
+        // normal Auto-Battle from Round 2 onward (clearing Round-1 manual Cast/Parry so melee fighters engage).
+        var abQ=new Quest();
+        abQ.Party.Join(8);  // Egil (melee)
+        abQ.Party.Join(9);  // Selena (ranged bow)
+        abQ.Party.Join(10); // Nelvin (caster)
+        abQ.Vitals.Reward(10,"Skill","Fill",9,0,false); // Max UseMagic
+        abQ.Vitals.Reward(10,"MaxAttribute","Increase",3,200,false);
+        abQ.Vitals.Reward(10,"Attribute","Increase",3,200,false); // High Speed so Nelvin casts before lizard walks
+        abQ.Vitals.Reward(9,"MaxAttribute","Increase",3,200,false);
+        abQ.Vitals.Reward(9,"Attribute","Increase",3,200,false);  // High Speed so Selena shoots before lizard walks
+        abQ.Vitals.Reward(10,"MaxSpellPoints","Increase",0,200,false);
+        abQ.Vitals.Rest(10,100);
+
+        var ab=new CombatBattle(abQ,1,CombatDifficulty.Story,17);
+        var abHero=ab.Units.Single(u=>!u.Enemy && u.Id==1);
+        var abEgil=ab.Units.Single(u=>!u.Enemy && u.Id==8);
+        var abSelena=ab.Units.Single(u=>!u.Enemy && u.Id==9);
+        var abNelvin=ab.Units.Single(u=>!u.Enemy && u.Id==10);
+        foreach (var e in ab.Units.Where(u=>u.Enemy)) e.Hp=5000;
+        var lizard=ab.At(8)!;
+        int moveCell=Enumerable.Range(18,12).First(c=>ab.CanOrder(abEgil,CombatOrderKind.Move,c));
+        Check(ab.CanAdvance && lizard.Enemy,"Out-of-range group 1 starts with CanAdvance=true for manual+Auto-Battle test");
+        Check(ab.SetOrder(abNelvin,CombatOrderKind.Cast,lizard.Cell,106) &&
+              ab.SetOrder(abSelena,CombatOrderKind.Attack,lizard.Cell) &&
+              ab.SetOrder(abEgil,CombatOrderKind.Move,moveCell) &&
+              abHero.Order==null,
+            "Player assigns manual Cast (Nelvin), Attack (Selena), and Move (Egil), leaving Hero unassigned");
+
+        ab.PlanAutoOrders(preserveManualOrders:true);
+        Check(ab.CanAdvance &&
+              abNelvin.Order is {Kind:CombatOrderKind.Cast,SpellId:106,TargetCell:8} &&
+              abSelena.Order is {Kind:CombatOrderKind.Attack,TargetCell:8} &&
+              abEgil.Order is {Kind:CombatOrderKind.Move} && abEgil.Order.TargetCell==moveCell &&
+              abHero.Order!=null && (abHero.Order.Kind!=CombatOrderKind.Move || abHero.Order.TargetCell!=moveCell),
+            "Round-1 PlanAutoOrders(preserveManualOrders:true) skips Advance(), preserves all manual orders, and auto-fills Hero without colliding with Egil's Move cell");
+
+        ab.ResolveRound();
+        Check(ab.LastBeats.Any(bt=>bt.Actor==abNelvin && bt.Kind==CombatOrderKind.Cast && bt.SpellId==106) &&
+              ab.LastBeats.Any(bt=>bt.Actor==abSelena && bt.Kind==CombatOrderKind.Attack) &&
+              abEgil.Cell==moveCell,
+            $"Round 1 executes all three preserved manual orders cleanly (egilCell={abEgil.Cell}/{moveCell}, beats={string.Join(" | ",ab.LastBeats.Select(bt=>bt.Text))})");
+
+        // Round 2 (normal Auto-Battle): releases Round-1 Cast/Parry and advances so melee fighters attack.
+        ab.PlanAutoOrders(preserveManualOrders:false);
+        Check(!ab.CanAdvance && abNelvin.Order?.Kind!=CombatOrderKind.Cast &&
+              (abHero.Order?.Kind==CombatOrderKind.Attack || abEgil.Order?.Kind==CombatOrderKind.Attack),
+            $"Round-2 PlanAutoOrders(preserveManualOrders:false) releases Round-1 manual Cast/Parry, advances formation, and engages melee (canAdv={ab.CanAdvance}, nelvin={abNelvin.Order?.Kind}, hero={abHero.Order?.Kind}, egil={abEgil.Order?.Kind})");
+
+        // When NO manual orders were assigned before toggling Auto-Battle, Round 1 still advances immediately.
+        var noManualQ=new Quest();
+        noManualQ.Party.Join(8);
+        var noManual=new CombatBattle(noManualQ,1,CombatDifficulty.Original,17);
+        var noManualEgil=noManual.Units.Single(u=>!u.Enemy && u.Id==8);
+        Check(noManual.CanAdvance && noManualEgil.Order==null,"No-manual-orders fight starts with CanAdvance=true");
+        noManual.PlanAutoOrders(preserveManualOrders:true);
+        Check(!noManual.CanAdvance && noManualEgil.Order?.Kind==CombatOrderKind.Attack,
+            "PlanAutoOrders(preserveManualOrders:true) with no manual orders still advances immediately on Round 1");
+
+        // Item #2: ExplorerPreferences.LevelUpPopup defaults to true and persists cleanly under [gameplay] level_up_popup.
+        const string tempPrefPath="user://check-levelup-pref.cfg";
+        string absPrefPath=ProjectSettings.GlobalizePath(tempPrefPath);
+        bool savedGlobalFunds=InventoryState.UseGlobalFunds;
+        try
+        {
+            if (System.IO.File.Exists(absPrefPath)) System.IO.File.Delete(absPrefPath);
+            var fresh=new ExplorerPreferences(tempPrefPath);
+            Check(fresh.LevelUpPopup,"ExplorerPreferences.LevelUpPopup defaults to true");
+            fresh.LevelUpPopup=false;
+            Check(fresh.Save()==Error.Ok,"ExplorerPreferences saves LevelUpPopup=false cleanly");
+            var reloadedOff=new ExplorerPreferences(tempPrefPath);
+            Check(!reloadedOff.LevelUpPopup,"ExplorerPreferences reloads LevelUpPopup=false from [gameplay] level_up_popup");
+            reloadedOff.LevelUpPopup=true;
+            Check(reloadedOff.Save()==Error.Ok && new ExplorerPreferences(tempPrefPath).LevelUpPopup,
+                "ExplorerPreferences round-trips LevelUpPopup back to true cleanly");
+        }
+        finally
+        {
+            InventoryState.UseGlobalFunds=savedGlobalFunds;
+            if (System.IO.File.Exists(absPrefPath)) System.IO.File.Delete(absPrefPath);
+        }
     }
 }

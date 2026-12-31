@@ -19,7 +19,7 @@ public partial class Expedition
     CombatOrderKind? _picking;
     int? _blinkSource;
     int _spell, _beat = -1, _playingRound, _returnSong, _impactDamage;
-    bool _spellList, _introduceMonsters, _autoBattle;
+    bool _spellList, _introduceMonsters, _autoBattle, _autoPreserveManualOnce;
     int _autoRoundsLeft;
     string _battleNote = "";
     BattleScenery _battleScenery = new(5, 20);
@@ -122,6 +122,7 @@ public partial class Expedition
     internal void StopAutoBattle()
     {
         _autoBattle = false;
+        _autoPreserveManualOnce = false;
         _autoRoundsLeft = 0;
     }
 
@@ -143,7 +144,9 @@ public partial class Expedition
             return;
         }
         if (Playback || _spellList || _blinkSource != null) return;
+        _picking = null;
         _autoBattle = true;
+        _autoPreserveManualOnce = true;
         _autoRoundsLeft = rounds;
         StartAutoBattleRound();
     }
@@ -156,7 +159,9 @@ public partial class Expedition
             DrawCombat();
             return;
         }
-        battle.PlanAutoOrders();
+        bool preserveManual = _autoPreserveManualOnce;
+        _autoPreserveManualOnce = false;
+        battle.PlanAutoOrders(preserveManualOrders: preserveManual);
         if (_autoRoundsLeft > 0) _autoRoundsLeft--;
         ExecuteCombatRound(battle);
     }
@@ -216,11 +221,20 @@ public partial class Expedition
         if (ActiveBattle is not {} battle || battle.Outcome == CombatOutcome.Ongoing) return;
         StopAutoBattle();
         var outcome = battle.Outcome;
-        if (outcome != CombatOutcome.Defeat) Journal.Vitals.Record(battle);
         var finish = _combatFinished;
         AbandonCombat();
-        ClosePage();
-        finish?.Invoke(outcome);
+        bool prevDefer = _deferLevelUpPopup;
+        _deferLevelUpPopup = true;
+        try
+        {
+            if (outcome != CombatOutcome.Defeat) Journal.Vitals.Record(battle);
+            ClosePage();
+            finish?.Invoke(outcome);
+        }
+        finally
+        {
+            _deferLevelUpPopup = prevDefer;
+        }
         TryShowPendingLevelUps();
     }
 

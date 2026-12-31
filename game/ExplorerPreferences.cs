@@ -87,6 +87,8 @@ internal sealed class FramePacingGuard
     }
 }
 
+internal enum GraphicsPreset { Low = 0, Medium = 1, High = 2, Custom = 3 }
+
 internal sealed class ExplorerPreferences
 {
     internal static readonly int[] Caps = {0, 60, 90, 120, 144, 165, 240, 360, 480};
@@ -103,14 +105,38 @@ internal sealed class ExplorerPreferences
     internal const int UnfocusedFpsCap = 30;
     internal static readonly float[] Scales = {.75f, 1f, 1.25f, 1.5f};
     internal static readonly Viewport.Msaa[] Samples = {Viewport.Msaa.Disabled, Viewport.Msaa.Msaa2X, Viewport.Msaa.Msaa4X};
-    internal float Master = 1, Music = .65f, Effects = .55f, Steps = .42f, Look = 1;
+    internal float Master = 1, Music = .65f, Effects = .55f, Steps = .42f, Look = 1, ControllerSensitivity = 1f;
     internal bool Invert, Vsync = true, Fullscreen, Aspect16x9, InteractionHints = true, ShowQuickMenu = true, DungeonGi = true;
-    internal bool SceneryNew = true, LockArtwork2D, LockArtwork3D, LockScenery, GlobalFunds = true;
+    internal bool SceneryNew = true, LockArtwork2D, LockArtwork3D, LockScenery, GlobalFunds = true, LevelUpPopup = true, ControllerEnabled = true;
+    internal static bool ControllerInputEnabled { get; set; } = true;
+    internal static ExplorerPreferences? ActiveSession { get; private set; }
     internal bool LockArtworkPortraits { get; set; } = false;
     public bool DevTools { get; set; } = false;
     internal Artwork Artwork2D = Artwork.Redrawn, Artwork3D = Artwork.Redrawn;
     internal Artwork ArtworkPortraits { get; set; } = Artwork.Redrawn;
     internal int Cap = 0, Scale = 1, Edges = 1, TownFog = 2, QuickUiScale = 0, AutoBattleRounds = 2;
+    internal GraphicsPreset ResolvedGraphicsPreset => (Scale, Edges, DungeonGi) switch
+    {
+        (0, 0, false) => GraphicsPreset.Low,
+        (1, 1, false) => GraphicsPreset.Medium,
+        (1, 1, true) => GraphicsPreset.High,
+        _ => GraphicsPreset.Custom
+    };
+    internal void ApplyGraphicsPreset(GraphicsPreset preset)
+    {
+        switch (preset)
+        {
+            case GraphicsPreset.Low:
+                Scale = 0; Edges = 0; DungeonGi = false;
+                break;
+            case GraphicsPreset.Medium:
+                Scale = 1; Edges = 1; DungeonGi = false;
+                break;
+            case GraphicsPreset.High:
+                Scale = 1; Edges = 1; DungeonGi = true;
+                break;
+        }
+    }
     internal int BattleSpeed { get; set; } = 1;
     internal int AutosaveMinutes { get; set; } = 10;
     internal int AutosaveChoiceIndex => Math.Max(0, Array.IndexOf(AutosaveChoices, AutosaveMinutes));
@@ -201,6 +227,8 @@ internal sealed class ExplorerPreferences
             Steps = Amount("audio","steps",Steps,0,1);
             Look = Amount("controls","look",Look,.25f,2.5f);
             Invert = cfg.GetValue("controls","invert",Invert).AsBool();
+            ControllerEnabled = cfg.GetValue("controls","controller_enabled",ControllerEnabled).AsBool();
+            ControllerSensitivity = Amount("controls","controller_sensitivity",ControllerSensitivity,0.35f,2.5f);
             InteractionHints = cfg.GetValue("controls","interaction_hints",InteractionHints).AsBool();
             ShowQuickMenu = cfg.GetValue("controls","quick_menu",ShowQuickMenu).AsBool();
             QuickUiScale = Math.Clamp(cfg.GetValue("controls","quick_ui_scale",QuickUiScale).AsInt32(),0,1);
@@ -210,6 +238,7 @@ internal sealed class ExplorerPreferences
                 && Enum.IsDefined(difficulty)) Difficulty=difficulty;
             BattleSpeed = Math.Clamp(cfg.GetValue("combat","battle_speed",BattleSpeed).AsInt32(),0,BattleSpeedLabels.Length-1);
             GlobalFunds = cfg.GetValue("gameplay","global_funds",GlobalFunds).AsBool();
+            LevelUpPopup = cfg.GetValue("gameplay","level_up_popup",LevelUpPopup).AsBool();
             DevTools = cfg.GetValue("gameplay","dev_tools",DevTools).AsBool();
             AutoBattleRounds = Math.Clamp(cfg.GetValue("gameplay","auto_battle_rounds",AutoBattleRounds).AsInt32(),0,AutoBattleRoundChoices.Length-1);
             int rawAutosave = cfg.GetValue("gameplay","autosave_minutes",AutosaveMinutes).AsInt32();
@@ -217,6 +246,7 @@ internal sealed class ExplorerPreferences
             Bindings.LoadFrom(cfg);
         }
         ApplyGameplay();
+        ApplyControls();
     }
 
     internal static ExplorerPreferences ForSession() => Checkpoint.RegPractice
@@ -227,6 +257,7 @@ internal sealed class ExplorerPreferences
     internal Error Save()
     {
         ApplyGameplay();
+        ApplyControls();
         using var cfg = new ConfigFile();
         cfg.SetValue("video","resolution",Scale);
         cfg.SetValue("video","cap",Cap);
@@ -251,6 +282,8 @@ internal sealed class ExplorerPreferences
         cfg.SetValue("audio","steps",Steps);
         cfg.SetValue("controls","look",Look);
         cfg.SetValue("controls","invert",Invert);
+        cfg.SetValue("controls","controller_enabled",ControllerEnabled);
+        cfg.SetValue("controls","controller_sensitivity",Math.Clamp(ControllerSensitivity, 0.35f, 2.5f));
         cfg.SetValue("controls","interaction_hints",InteractionHints);
         cfg.SetValue("controls","quick_menu",ShowQuickMenu);
         cfg.SetValue("controls","quick_ui_scale",QuickUiScale);
@@ -258,6 +291,7 @@ internal sealed class ExplorerPreferences
         cfg.SetValue("combat","difficulty",Difficulty.ToString());
         cfg.SetValue("combat","battle_speed",BattleSpeed);
         cfg.SetValue("gameplay","global_funds",GlobalFunds);
+        cfg.SetValue("gameplay","level_up_popup",LevelUpPopup);
         cfg.SetValue("gameplay","dev_tools",DevTools);
         cfg.SetValue("gameplay","auto_battle_rounds",AutoBattleRounds);
         cfg.SetValue("gameplay","autosave_minutes",AutosaveMinutes);
@@ -266,6 +300,15 @@ internal sealed class ExplorerPreferences
     }
 
     internal void ApplyGameplay() => InventoryState.UseGlobalFunds = GlobalFunds;
+
+    internal void ApplyControls()
+    {
+        ControllerSensitivity = float.IsFinite(ControllerSensitivity) ? Math.Clamp(ControllerSensitivity, 0.35f, 2.5f) : 1f;
+        ActiveSession = this;
+        ControllerInputEnabled = ControllerEnabled;
+        Bindings.SyncInputMap();
+        GamepadController.ApplyEnabledState();
+    }
 
     internal void ApplyVolume()
     {

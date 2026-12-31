@@ -195,14 +195,21 @@ public partial class Expedition
         }
     }
 
+    private bool _deferLevelUpPopup;
     internal bool SuppressAutoLevelUpPopup { get; set; } = ExplorerPreferences.IsAutomatedCheck;
+    internal bool LevelUpPopupEnabled { get => _preferences.LevelUpPopup; set => _preferences.LevelUpPopup = value; }
 
     internal bool TryShowPendingLevelUps()
     {
-        if (SuppressAutoLevelUpPopup || Page != "" || CombatActive || _storySpinning || _radialOpen)
+        if (_deferLevelUpPopup || SuppressAutoLevelUpPopup || Page != "" || CombatActive || _storySpinning || _radialOpen)
             return false;
         if (!Journal.Vitals.HasPendingLevelUps)
             return false;
+        if (_preferences is { LevelUpPopup: false })
+        {
+            Journal.Vitals.ClearPendingLevelUps();
+            return false;
+        }
         var notices = Journal.Vitals.DrainLevelUps();
         if (notices.Length == 0) return false;
         OpenLevelUpDialog(notices);

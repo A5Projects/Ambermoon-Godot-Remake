@@ -240,44 +240,152 @@ public partial class RouteCheck
         await Compare(300,104,0,new(4,2),19,"forest-moon-twilight");
         await Compare(300,104,0,new(4,2),22,"forest-moon-night");
 
+        // Verify Auto-Battle executes already-given manual Round-1 orders without Advance() wiping them,
+        // fills unassigned companions, and transitions smoothly into normal Auto-Battle from Round 2 onward.
+        g.AbandonCombat();
+        var savedAbVitals = g.Journal.Vitals.Capture();
+        g.Journal.Vitals.Reward(10, "MaxAttribute", "Increase", 3, 200, false);
+        g.Journal.Vitals.Reward(10, "Attribute", "Increase", 3, 200, false); // High Speed so Nelvin casts before lizard walks
+        var manualAutoBattle = new CombatBattle(g.Journal, 1, CombatDifficulty.Story, 19);
+        foreach (var e in manualAutoBattle.Units.Where(u => u.Enemy)) e.Hp = 5000;
+        g.OpenCombat(manualAutoBattle, _ => {});
+        await Frames(2);
+        var abNelvin = manualAutoBattle.Units.Single(u => !u.Enemy && u.Id == 10);
+        var abLizard = manualAutoBattle.At(8)!;
+        Check(manualAutoBattle.CanAdvance && abLizard.Enemy,
+            "Group 1 starts out of melee range (CanAdvance=true) before manual+Auto-Battle check");
+        CombatClick("Fighter10"); CombatClick("OrderCast"); CombatClick("Spell106"); CombatClick("Tile8");
+        Check(abNelvin.Order is { Kind: CombatOrderKind.Cast, SpellId: 106, TargetCell: 8 },
+            "Nelvin queues manual Rockfall on the distant lizard before activating Auto-Battle");
+        CombatClick("AutoBattle");
+        Check(g.AutoBattleActive && manualAutoBattle.Round == 2 &&
+            manualAutoBattle.LastBeats.Any(bt => bt.Actor == abNelvin && bt.Kind == CombatOrderKind.Cast && bt.SpellId == 106),
+            "Activating Auto-Battle executes Nelvin's manual Round-1 Rockfall instead of Advance() wiping it");
+        // Fast-forward Round 1 playback and allow Round 2 to run under normal Auto-Battle.
+        await Tap(Key.Enter);
+        int autoRoundWait = 0;
+        while (g.AutoBattleActive && manualAutoBattle.Round < 3 && autoRoundWait++ < 180)
+            await Frames(1);
+        Check(manualAutoBattle.Round >= 3 && !manualAutoBattle.CanAdvance &&
+            !manualAutoBattle.LastBeats.Any(bt => bt.Actor == abNelvin && bt.Kind == CombatOrderKind.Cast && bt.SpellId == 106),
+            "Round 2 of Auto-Battle advances the formation and stops repeating Round-1 manual spells");
+        g.StopAutoBattle();
+        await Tap(Key.Enter);
+        await Frames(2);
+        g.Journal.Vitals.Restore(savedAbVitals);
+        g.Journal.Vitals.ClearPendingLevelUps();
+
         // Verify Combat Victory golden Level-Up banner + automatic post-combat Dusk Stone Level-Up dialog!
+        // Covers BOTH no-loot victories AND real Battle Spoils (battle-loot) -> Close Spoils -> Level-Up flow,
+        // plus respecting the Gameplay Level-up popup setting (On vs Off).
         g.AbandonCombat();
         var savedVitalsLvl = g.Journal.Vitals.Capture();
         bool savedSuppressLvl = g.SuppressAutoLevelUpPopup;
-        var heroDev = g.Journal.Vitals.Development(1);
-        var heroGrowth = CombatBattle.Profiles[1].Growth!;
-        int nextXp = heroGrowth.Factor * (heroDev.Level + 1) * (heroDev.Level + 2) / 2;
-        int gapXp = Math.Max(0, nextXp - heroDev.Experience - 1);
-        if (gapXp > 0) g.Journal.Vitals.Reward(1, "Experience", "Increase", 0, gapXp, false);
-        g.Journal.Vitals.ClearPendingLevelUps();
+        bool savedLevelUpPopupPref = g.LevelUpPopupEnabled;
+        EncounterLootSave? testSpoilsPile = null;
+        void PrepHeroOneXpBelowLevel()
+        {
+            g.Journal.Vitals.Restore(savedVitalsLvl);
+            var hd = g.Journal.Vitals.Development(1);
+            var hg = CombatBattle.Profiles[1].Growth!;
+            int nxt = hg.Factor * (hd.Level + 1) * (hd.Level + 2) / 2;
+            int gap = Math.Max(0, nxt - hd.Experience - 1);
+            if (gap > 0) g.Journal.Vitals.Reward(1, "Experience", "Increase", 0, gap, false);
+            g.Journal.Vitals.ClearPendingLevelUps();
+        }
+        try
+        {
+            PrepHeroOneXpBelowLevel();
+            g.LevelUpPopupEnabled = true;
 
-        var lvlBattle = new CombatBattle(g.Journal, 30, CombatDifficulty.Story, 19);
-        g.OpenCombat(lvlBattle, _ => {});
-        await Frames(2);
-        g.WinCombat();
-        await Frames(2);
-        var lvlBanner = g.FindChildren("CombatVictoryLevelUpBanner", "", true, false).OfType<Control>().FirstOrDefault(c => c.IsVisibleInTree());
-        Check(lvlBattle.Outcome == CombatOutcome.Victory && lvlBattle.Experience > 0 && lvlBanner != null
-            && g.CombatLogLines.Any(l => l.Contains("★", StringComparison.Ordinal)),
-            $"Combat Victory renders golden Level-Up banner and log notice when combat XP crosses a level threshold (tip='{lvlBanner?.TooltipText}').");
-        await Capture("combat-victory-levelup");
+            var lvlBattle = new CombatBattle(g.Journal, 30, CombatDifficulty.Story, 19);
+            g.OpenCombat(lvlBattle, _ => {});
+            await Frames(2);
+            g.WinCombat();
+            await Frames(2);
+            var lvlBanner = g.FindChildren("CombatVictoryLevelUpBanner", "", true, false).OfType<Control>().FirstOrDefault(c => c.IsVisibleInTree());
+            Check(lvlBattle.Outcome == CombatOutcome.Victory && lvlBattle.Experience > 0 && lvlBanner != null
+                && g.CombatLogLines.Any(l => l.Contains("★", StringComparison.Ordinal)),
+                $"Combat Victory renders golden Level-Up banner and log notice when combat XP crosses a level threshold (tip='{lvlBanner?.TooltipText}').");
+            await Capture("combat-victory-levelup");
 
-        g.SuppressAutoLevelUpPopup = false;
-        CombatClick("CombatContinue");
-        await Frames(3);
-        Check(g.Page == "level-up"
-            && g.FindChildren("LevelUpPanel", "", true, false).OfType<Control>().Any(c => c.IsVisibleInTree())
-            && g.FindChildren("LevelUpCard1", "", true, false).OfType<Control>().Any(c => c.IsVisibleInTree()),
-            "Closing Combat Victory automatically opens the prominent Dusk Stone Level-Up dialog for leveled companions.");
-        await Tap(Key.Enter);
-        await Frames(2);
-        Check(g.Page == "" && !g.Journal.Vitals.HasPendingLevelUps,
-            "Pressing Enter dismisses the post-combat Level-Up dialog cleanly.");
+            g.SuppressAutoLevelUpPopup = false;
+            CombatClick("CombatContinue");
+            await Frames(3);
+            Check(g.Page == "level-up"
+                && g.FindChildren("LevelUpPanel", "", true, false).OfType<Control>().Any(c => c.IsVisibleInTree())
+                && g.FindChildren("LevelUpCard1", "", true, false).OfType<Control>().Any(c => c.IsVisibleInTree()),
+                "Closing Combat Victory (no loot) automatically opens the prominent Dusk Stone Level-Up dialog.");
+            await Tap(Key.Enter);
+            await Frames(2);
+            Check(g.Page == "" && !g.Journal.Vitals.HasPendingLevelUps,
+                "Pressing Enter dismisses the post-combat Level-Up dialog cleanly.");
 
-        g.SuppressAutoLevelUpPopup = savedSuppressLvl;
-        g.Journal.Vitals.Restore(savedVitalsLvl);
-        g.Journal.Vitals.ClearPendingLevelUps();
-        g.RefreshParty();
+            // Real encounter flow: Victory -> Battle Spoils (battle-loot) -> Close Spoils -> Dusk Stone Level-Up dialog.
+            PrepHeroOneXpBelowLevel();
+            g.LevelUpPopupEnabled = true;
+            var lootLvlBattle = new CombatBattle(g.Journal, 30, CombatDifficulty.Story, 19);
+            g.OpenCombat(lootLvlBattle, outcome =>
+            {
+                if (outcome != CombatOutcome.Victory) return;
+                testSpoilsPile = g.Journal.Spoils.Drop(g.MapId, 0, new Vector2I(4, 4),
+                    lootLvlBattle.Loot, lootLvlBattle.Gold, lootLvlBattle.Food, g.Journal.Party.Elapsed);
+                g.ShowLoot(0, true, testSpoilsPile.Stock, stock => g.Journal.Spoils.Update(testSpoilsPile, stock, g.Journal.Party.Elapsed));
+            });
+            await Frames(2);
+            g.WinCombat();
+            await Frames(2);
+            CombatClick("CombatContinue");
+            await Frames(3);
+            Check(g.Page == "battle-loot" && g.Journal.Vitals.HasPendingLevelUps,
+                "Opening Battle Spoils after Combat Victory keeps pending Level-Up notices queued instead of overwriting the modal.");
+            await Tap(Key.Escape);
+            await Frames(3);
+            Check(g.Page == "level-up" && !g.Journal.Vitals.HasPendingLevelUps
+                && g.FindChildren("LevelUpPanel", "", true, false).OfType<Control>().Any(c => c.IsVisibleInTree())
+                && g.FindChildren("LevelUpCard1", "", true, false).OfType<Control>().Any(c => c.IsVisibleInTree()),
+                "Closing Battle Spoils immediately pops the Dusk Stone Level-Up dialog for leveled companions.");
+            await Tap(Key.Enter);
+            await Frames(2);
+            Check(g.Page == "", "Pressing Enter dismisses the post-spoils Level-Up dialog cleanly.");
+
+            // When Level-up popup preference is Off, closing Battle Spoils skips the modal and clears pending notices.
+            PrepHeroOneXpBelowLevel();
+            g.LevelUpPopupEnabled = false;
+            var mutedLvlBattle = new CombatBattle(g.Journal, 30, CombatDifficulty.Story, 19);
+            g.OpenCombat(mutedLvlBattle, outcome =>
+            {
+                if (outcome != CombatOutcome.Victory) return;
+                if (testSpoilsPile != null)
+                    g.Journal.Spoils.Update(testSpoilsPile, new InventoryChestStock(new InventorySlot[24], 0, 0), g.Journal.Party.Elapsed);
+                testSpoilsPile = g.Journal.Spoils.Drop(g.MapId, 0, new Vector2I(4, 4),
+                    mutedLvlBattle.Loot, mutedLvlBattle.Gold, mutedLvlBattle.Food, g.Journal.Party.Elapsed);
+                g.ShowLoot(0, true, testSpoilsPile.Stock, stock => g.Journal.Spoils.Update(testSpoilsPile, stock, g.Journal.Party.Elapsed));
+            });
+            await Frames(2);
+            g.WinCombat();
+            await Frames(2);
+            CombatClick("CombatContinue");
+            await Frames(3);
+            Check(g.Page == "battle-loot", "Battle Spoils still opens normally when Level-up popup setting is Off.");
+            await Tap(Key.Escape);
+            await Frames(3);
+            Check(g.Page == "" && !g.Journal.Vitals.HasPendingLevelUps,
+                "With Level-up popup Off, closing Battle Spoils suppresses the modal and clears pending notices.");
+            g.LevelUpPopupEnabled = true;
+            await Frames(3);
+            Check(g.Page == "", "Re-enabling Level-up popup later does not replay suppressed earlier level-ups.");
+        }
+        finally
+        {
+            if (testSpoilsPile != null)
+                g.Journal.Spoils.Update(testSpoilsPile, new InventoryChestStock(new InventorySlot[24], 0, 0), g.Journal.Party.Elapsed);
+            g.LevelUpPopupEnabled = savedLevelUpPopupPref;
+            g.SuppressAutoLevelUpPopup = savedSuppressLvl;
+            g.Journal.Vitals.Restore(savedVitalsLvl);
+            g.Journal.Vitals.ClearPendingLevelUps();
+            g.RefreshParty();
+        }
     }
 
     // Click through an actual fight in the rescue fixture. Retain valid orders

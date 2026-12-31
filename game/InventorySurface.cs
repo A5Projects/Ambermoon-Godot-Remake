@@ -136,6 +136,8 @@ internal partial class InventoryCell : Button
 {
     internal static event Action<string>? DragStarted;
     internal static event Action? DragEnded;
+    internal static void NotifyDragStarted(string slotKey) => DragStarted?.Invoke(slotKey);
+    internal static void NotifyDragEnded() => DragEnded?.Invoke();
     internal string SlotKey = "";
     internal bool CanDrag;
     internal Texture2D? ItemImage;

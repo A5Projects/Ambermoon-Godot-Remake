@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Godot;
 
@@ -14,8 +16,48 @@ public partial class RouteCheck
         _game.UpdateWorldLight();
     }
 
+    void CheckPortableShaders()
+    {
+        var rx = new Regex(@"smoothstep\(\s*([+-]?(?:\d+\.?\d*|\.\d+))\s*,\s*([+-]?(?:\d+\.?\d*|\.\d+))\s*,", RegexOptions.Compiled);
+        var sources = new (string Path, bool IsInclude)[]
+        {
+            ("res://art/town/daylight.gdshader", false),
+            ("res://art/town/skyline.gdshader", false),
+            ("res://art/town/hedge_cutout.gdshader", false),
+            ("res://art/world/horizon.gdshader", false),
+            ("res://art/world/billboard_lit.gdshader", false),
+            ("res://art/world/ground.gdshader", false),
+            ("res://art/world/lab_ground.gdshader", false),
+            ("res://art/world/lab_wall.gdshader", false),
+            ("res://art/world/overhead_light.gdshader", false),
+            ("res://assets/cellar/pixel_surface.gdshader", false),
+            ("res://assets/cellar/pixel_surface.gdshaderinc", true),
+        };
+        int checkedCalls = 0;
+        var reversed = new List<string>();
+        foreach (var (path, isInclude) in sources)
+        {
+            string? code = isInclude
+                ? GD.Load<ShaderInclude>(path)?.Code
+                : GD.Load<Shader>(path)?.Code;
+            Check(!string.IsNullOrWhiteSpace(code), $"Shader resource loads cleanly: {path}");
+            if (string.IsNullOrWhiteSpace(code)) continue;
+            foreach (Match m in rx.Matches(code))
+            {
+                checkedCalls++;
+                double edge0 = double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
+                double edge1 = double.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture);
+                if (edge0 >= edge1)
+                    reversed.Add($"{path}: {m.Value}");
+            }
+        }
+        Check(checkedCalls >= 20 && reversed.Count == 0,
+            $"All {checkedCalls} numeric smoothstep() calls across {sources.Length} shader resources use portable ascending bounds (reversed={reversed.Count}{(reversed.Count > 0 ? ": " + string.Join("; ", reversed) : "")}).");
+    }
+
     async Task CheckLighting()
     {
+        CheckPortableShaders();
         var g=_game;
         var q=g.Journal;
         g.SetProcess(false);

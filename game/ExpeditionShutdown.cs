@@ -13,6 +13,7 @@ public partial class Expedition
             _preferences.Bindings.Changed -= RefreshInteractHint;
             _preferences.Bindings.Changed -= RefreshQuickMouseHint;
         }
+        GamepadController.ModeChanged -= OnGamepadModeChanged;
         InventoryState.ExtraCarryKg = 0;
     }
 }

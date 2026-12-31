@@ -510,6 +510,16 @@ public partial class Expedition
     internal void RefreshQuickMouseHint()
     {
         if (_quickMouseHint == null || !GodotObject.IsInstanceValid(_quickMouseHint)) return;
+        if (GamepadController.GamepadModeActive)
+        {
+            _quickMouseHint.Text = GameText.T("LB - Action wheel");
+            _quickMouseHint.AddThemeColorOverride("font_color", new Color(0.86f, 0.82f, 0.72f, 0.88f));
+            _quickMouseHint.Visible = true;
+            if (_quickHintSep != null && GodotObject.IsInstanceValid(_quickHintSep)) _quickHintSep.Visible = true;
+            if (_quickToggleHint != null && GodotObject.IsInstanceValid(_quickToggleHint))
+                _quickToggleHint.Text = GameText.T("Start - Menu");
+            return;
+        }
         var binds = _preferences.Bindings;
         string holdKey = binds.PrimaryLabel(BindAction.FreeMouseHold);
         string toggleKey = binds.PrimaryLabel(BindAction.FreeMouseToggle);
@@ -549,7 +559,7 @@ public partial class Expedition
         GetViewport().WarpMouse(RadialWarpTarget());
     }
 
-    internal void OpenRadialMenu()
+    internal void OpenRadialMenu(bool fromGamepad = false)
     {
         if (_radialOpen || Page != "" || CombatActive) return;
         _radialOpen = true;
@@ -560,12 +570,33 @@ public partial class Expedition
         UpdateQuickMenuVisibility();
         UpdatePointer();
         _radialOverlay.Visible = true;
-        WarpPointerToRadialCenter();
-        Callable.From(() =>
+        if (!fromGamepad)
         {
-            if (_radialOpen) WarpPointerToRadialCenter();
-        }).CallDeferred();
+            WarpPointerToRadialCenter();
+            Callable.From(() =>
+            {
+                if (_radialOpen) WarpPointerToRadialCenter();
+            }).CallDeferred();
+        }
         _radialOverlay.QueueRedraw();
+    }
+
+    internal void UpdateRadialFromStick(Vector2 stick)
+    {
+        if (!_radialOpen) return;
+        if (stick.Length() < 0.32f)
+        {
+            if (_radialSelected != -1) { _radialSelected = -1; _radialOverlay.QueueRedraw(); }
+            return;
+        }
+        float angle = Mathf.Atan2(stick.X, -stick.Y);
+        if (angle < 0) angle += Mathf.Tau;
+        int slice = Mathf.FloorToInt(((angle + Mathf.Pi / 8f) % Mathf.Tau) / (Mathf.Pi / 4f)) % 8;
+        if (slice != _radialSelected)
+        {
+            _radialSelected = slice;
+            _radialOverlay.QueueRedraw();
+        }
     }
 
     internal void CloseRadialMenu(bool execute)

@@ -40,7 +40,7 @@ public partial class WorldExplorer : Node
     internal event Action<int>? MerchantRequested, ChestRequested, NPCRequested;
     static Vector2 Center(Vector2I cell)=>(Vector2)cell+Vector2.One*.5f;
 
-    internal bool Open(int id, Vector2I? cell=null, int facing=0, Vector2? exactFeet=null)
+    internal bool Open(int id, Vector2I? cell=null, int facing=0, Vector2? exactFeet=null, bool restoring=false)
     {
         var place=WorldAtlas.Find(id);
         if (place==null || facing is < -1 or > 3) return false;
@@ -51,7 +51,15 @@ public partial class WorldExplorer : Node
             cell=(Vector2I)f.Floor();
         }
         if (cell.HasValue && !map.Contains(cell.Value)) return false;
-        if (id==MapId && ReferenceEquals(map,_map) && cell.HasValue) return RestorePose(exactFeet ?? Center(cell.Value),(facing<0 ? Facing:facing)*Mathf.Pi/2);
+        Vector2 LandingPose(WorldLabyrinth? scene,Vector2 feet)
+        {
+            if (scene==null) return feet;
+            if (restoring && !NoClip && !Journey.Locks.Blocks(map,(Vector2I)feet.Floor(),Journey.Events))
+                feet=Checkpoint.ResolveFeet(feet,p=>scene.CanStand(scene.FitDoorPose(p)));
+            return scene.FitDoorPose(feet);
+        }
+        if (id==MapId && ReferenceEquals(map,_map) && cell.HasValue)
+            return RestorePose(LandingPose(_street,exactFeet ?? Center(cell.Value)),(facing<0 ? Facing:facing)*Mathf.Pi/2);
         WorldInterior? room=place.Is3D ? null:new WorldInterior(map,place,Journey);
         WorldLabyrinth? street=place.Is3D ? new WorldLabyrinth(map,place,Journey.Party,c=>Journey.Locks.Blocks(map,c,Journey.Events)):null;
         Node candidate=(Node?)room ?? street!;
@@ -96,8 +104,7 @@ public partial class WorldExplorer : Node
                     for (int d=0;d<4;d++) if (Clear(p+WorldAtlas.Neighbor(d))) {direction=d;break;}
             }
         }
-        Vector2 position=exactFeet ?? Center(landing.GetValueOrDefault());
-        if (street!=null) position=street.FitDoorPose(position);
+        Vector2 position=LandingPose(street,exactFeet ?? Center(landing.GetValueOrDefault()));
         if (landing==null || !(ignore || !Journey.Locks.Blocks(map,landing.Value,Journey.Events) &&
             (room?.CanArrive(landing.Value) ?? street!.CanStand(position))))
         {
@@ -275,9 +282,10 @@ public partial class WorldExplorer : Node
             return parked.Type is "Horse" or "SandLizard" ? "Mount" : "Board";
         var here=(Vector2I)Feet.Floor();
         var travel=Journey.Travel;
-        if(pointed.HasValue && pointed!=here || CampaignTransport.ObjectFrame(travel.Mode.ToString())<0 ||
+        if(pointed.HasValue && pointed!=here || travel.Mode is TravelMode.Walk or TravelMode.Swim ||
             travel.DismountFailure(_map!,here)!=null) return null;
-        return travel.Mode is TravelMode.Horse or TravelMode.SandLizard ? "Dismount" : "Disembark";
+        return travel.Mode is TravelMode.Horse or TravelMode.SandLizard or TravelMode.Eagle or TravelMode.WitchBroom or TravelMode.Wasp
+            ? "Dismount" : "Disembark";
     }
 
     internal bool CanToggleTransport=>CanUseTransport && (BoardingTarget(null)!=null ||
@@ -300,7 +308,17 @@ public partial class WorldExplorer : Node
     internal string QuickToggleTransport()
     {
         if (_room == null || !CampaignTransport.Uses(MapId) || Flying) return "Transport is unavailable here.";
-        if (_fraction < 1) { _fraction = 1; Feet = _end; }
+        if (_fraction < 1)
+        {
+            var endCell = (Vector2I)_end.Floor();
+            var (endMap, localized) = _room.Locate(endCell);
+            _fraction = 1;
+            if (endMap != null && endMap.Id != MapId)
+            {
+                if (!Travel(new(endMap.Id, localized, Facing))) { Feet = _start; return "There is no landing here."; }
+            }
+            else Feet = _end;
+        }
         if (BoardingTarget(null) != null) return ToggleTransport(null);
         var here = (Vector2I)Feet.Floor();
         for (int d = 0; d < 4; d++)

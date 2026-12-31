@@ -5,6 +5,10 @@ using static Interface;
 
 internal static class NativeSaveBrowser
 {
+    private static SaveSortMode _sortMode = SaveSortMode.Date;
+    internal static SaveSortMode SortMode => _sortMode;
+    internal static void ResetSortMode() => _sortMode = SaveSortMode.Date;
+
     internal static void Open(Control parent, string initialFolder, bool loadOnly, Action back,
         Func<NativeSlot, string, bool> load, Func<NativeSlot?, string, string?, NativeSlot>? save = null,
         Func<NativeSlot?>? quickSlot = null, Rect2I? bounds = null,
@@ -15,9 +19,11 @@ internal static class NativeSaveBrowser
         var panel = StoneUi.Panel(parent, rect.Position.X, rect.Position.Y, rect.Size.X, rect.Size.Y, inset: false, brass: true);
         int pw = rect.Size.X, ph = rect.Size.Y;
 
-        StoneUi.Heading(panel, loadOnly ? "Load journey" : "Saved journeys", 22, 14, pw - 44, 26, 14, StoneUi.Amber);
+        StoneUi.Heading(panel, loadOnly ? "Load journey" : "Saved journeys", 22, 14, pw - 236, 26, 14, StoneUi.Amber);
         string edition = GameText.T(CampaignEdition.Advanced ? "Advanced" : "Original");
-        StoneUi.Body(panel, GameText.F($"{edition} campaign   ·   Ambermoon.net save slots"), 22, 44, pw - 44, 22, 13, StoneUi.Muted, wrap: false, translate: false);
+        StoneUi.Body(panel, GameText.F($"{edition} campaign   ·   Ambermoon.net save slots"), 22, 44, pw - 236, 22, 13, StoneUi.Muted, wrap: false, translate: false);
+        static string SortLabel(SaveSortMode mode) => GameText.T(mode == SaveSortMode.Date ? "Sort: Date" : "Sort: Name");
+        Button sortBtn = null!;
         StoneUi.Rule(panel, 22, 72, pw - 44);
 
         var entry = Put(panel, new LineEdit { Name = "ExchangeFolder", Text = initialFolder }, 22, 84, pw - 322, 34);
@@ -73,9 +79,45 @@ internal static class NativeSaveBrowser
 
         StoneUi.BarButton(panel, "Browse…", pw - 152, 84, 130, 34, ChooseFolder, name: "ChooseSaveFolder");
         StoneUi.BarButton(panel, "Game folder", pw - 290, 84, 130, 34, () => { entry.Text = PortableSaves.Folder; Refresh(); });
+        sortBtn = StoneUi.BarButton(panel, SortLabel(_sortMode), pw - 210, 22, 188, 36, ToggleSort,
+            name: "SaveSortToggle", tip: "Toggle save list sorting between newest date and name", fontSize: 13, translate: false);
         if (canExport)
             renameBtn = StoneUi.BarButton(panel, "Rename", pw - 152, 124, 130, 34, RenameSelected,
                 name: "RenameSlot", disabled: true, tip: "Rename the selected save slot");
+
+        void ToggleSort()
+        {
+            string? selectedDir = null;
+            var sel = list.GetSelectedItems();
+            if (sel.Length > 0 && sel[0] >= 0 && sel[0] < slots.Length)
+                selectedDir = slots[sel[0]].Directory;
+            _sortMode = _sortMode == SaveSortMode.Date ? SaveSortMode.Name : SaveSortMode.Date;
+            sortBtn.Text = SortLabel(_sortMode);
+            if (slots.Length > 0)
+                PopulateSorted(selectedDir);
+        }
+
+        void PopulateSorted(string? preserveDir = null, string? requestedFolderName = null)
+        {
+            list.Clear();
+            slots = NativeSaveSlots.SortForDisplay(slots, _sortMode);
+            foreach (var s in slots) list.AddItem(NativeSaveSlots.FormatListLabel(s));
+            if (slots.Length > 0)
+            {
+                int sel = -1;
+                if (!string.IsNullOrEmpty(preserveDir))
+                    sel = Array.FindIndex(slots, s => string.Equals(s.Directory, preserveDir, StringComparison.OrdinalIgnoreCase));
+                if (sel < 0 && !string.IsNullOrEmpty(requestedFolderName))
+                    sel = Array.FindIndex(slots, s => string.Equals(Path.GetFileName(s.Directory), requestedFolderName, StringComparison.OrdinalIgnoreCase));
+                if (sel < 0)
+                {
+                    var preferred = (PortableSaves.IsLocal(directory) ? quickSlot?.Invoke() : null) ?? NativeSaveSlots.Preferred(directory, slots);
+                    if (preferred != null) sel = Array.FindIndex(slots, s => s.Directory == preferred.Directory);
+                }
+                list.Select(Math.Max(0, sel));
+            }
+            UpdateButtons();
+        }
 
         entry.TextSubmitted += _ => Refresh();
         entry.TextChanged += _ => { list.Clear(); slots = []; read.Disabled = write.Disabled = replace.Disabled = true; if (renameBtn != null) renameBtn.Disabled = true; status.Text = GameText.T("Press Enter to list this folder."); };
@@ -98,16 +140,9 @@ internal static class NativeSaveBrowser
                 string requested = Path.GetFileName(Path.TrimEndingDirectorySeparator(entry.Text.Trim()));
                 slots = NativeSaveSlots.List(path);
                 entry.Text = directory = path;
-                foreach (var s in slots) list.AddItem(NativeSaveSlots.FormatListLabel(s));
-                if (slots.Length > 0)
-                {
-                    int sel = Array.FindIndex(slots, s => string.Equals(Path.GetFileName(s.Directory), requested, StringComparison.OrdinalIgnoreCase));
-                    var preferred = (PortableSaves.IsLocal(directory) ? quickSlot?.Invoke() : null) ?? NativeSaveSlots.Preferred(directory, slots);
-                    if (sel < 0 && preferred != null) sel = Array.FindIndex(slots, s => s.Directory == preferred.Directory);
-                    list.Select(Math.Max(0, sel));
-                }
+                PopulateSorted(requestedFolderName: requested);
                 status.Text = slots.Length == 0 ? GameText.T("No saved journeys in this folder.") : "";
-                UpdateButtons();
+                if (slots.Length > 0) UpdateButtons();
             }
             catch (Exception e) { directory = ""; status.Text = GameText.T(e.Message); }
         }

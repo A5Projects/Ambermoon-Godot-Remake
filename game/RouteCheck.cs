@@ -88,6 +88,7 @@ public partial class RouteCheck : Node
             else if (_mode == "travel") await CheckTravelPoints();
             else if (_mode == "city-cave-visuals") await CheckCityCaveVisuals();
             else if (_mode == "quick-menu") await CheckQuickMenu();
+            else if (_mode == "gamepad") await CheckGamepad();
             else throw new ArgumentException($"Unknown playtest: {_mode}");
             GD.Print("PASS " + _mode);
             GetTree().Quit();

@@ -77,12 +77,53 @@ public partial class RouteCheck
             "res://art/world/surfaces/p05/object035.png",
             "res://art/world/surfaces/p06/object035.png",
             "res://art/world/surfaces/p26/object035.png",
+            "res://art/world/surfaces/p14/floor011.png",
+            "res://art/world/surfaces/p05/floor011.png",
+            "res://art/world/surfaces/p14/object335.png",
+            "res://art/world/surfaces/p14/object336.png",
+            "res://art/world/surfaces/p14/object337.png",
+            "res://art/world/surfaces/p14/object338.png",
+            "res://art/world/surfaces/p14/object339.png",
+            "res://art/world/surfaces/p14/object340.png",
+            "res://art/world/surfaces/p14/object341.png",
         })
             Check(ResourceLoader.Exists(res), $"Resource exists: {res}");
 
-        // Wave #230: Bounding-box height parity (Modern HD vs Classic) and zero chroma-key fringe
-        // across Bandit (p06/object053, p05/object332, sibling p06/object039), Robed Elder
-        // (p05/p06/p16 object316), and Classical Statue (p04/p05/p06/p26 object035).
+        // Wave #254: Verify Dor Grestin (p14/floor011) & Gemstone Ruins (p05/floor011) Modern woodland floors
+        // are seamless 512x512 painterly dark-earth & emerald-moss textures (not the old washed-out gray-brick slab).
+        foreach (string fRel in new[] { "p14/floor011.png", "p05/floor011.png" })
+        {
+            using var fImg = GD.Load<Texture2D>("res://art/world/surfaces/" + fRel).GetImage();
+            if (fImg.IsCompressed()) fImg.Decompress();
+            int fw = fImg.GetWidth(), fh = fImg.GetHeight();
+            double edgeH = 0, edgeV = 0;
+            int darkSoil = 0, emeraldMoss = 0, total = 0;
+            for (int x = 0; x < fw; x += 2)
+            {
+                var t = fImg.GetPixel(x, 0); var b = fImg.GetPixel(x, fh - 1);
+                edgeH += (Math.Abs(t.R - b.R) + Math.Abs(t.G - b.G) + Math.Abs(t.B - b.B)) / 3.0;
+            }
+            for (int y = 0; y < fh; y += 2)
+            {
+                var l = fImg.GetPixel(0, y); var r = fImg.GetPixel(fw - 1, y);
+                edgeV += (Math.Abs(l.R - r.R) + Math.Abs(l.G - r.G) + Math.Abs(l.B - r.B)) / 3.0;
+            }
+            for (int y = 0; y < fh; y += 8)
+            for (int x = 0; x < fw; x += 8)
+            {
+                var p = fImg.GetPixel(x, y);
+                total++;
+                if (p.R < 0.34f && p.G < 0.28f && p.B < 0.18f) darkSoil++;
+                if (p.G > p.R + 0.06f && p.G > p.B + 0.12f) emeraldMoss++;
+            }
+            double avgEdgeH = edgeH / (fw / 2.0), avgEdgeV = edgeV / (fh / 2.0);
+            Check(fw == 512 && fh == 512 && avgEdgeH < 0.04 && avgEdgeV < 0.04 && darkSoil > total / 10 && emeraldMoss > total / 4,
+                $"Woodland floor {fRel} is seamless 512x512 dark-earth & emerald-moss (edgeH={avgEdgeH:F3}, edgeV={avgEdgeV:F3}, soil={darkSoil}/{total}, moss={emeraldMoss}/{total}).");
+        }
+
+        // Wave #230 + #254: Bounding-box height parity (Modern HD vs Classic) and zero chroma-key fringe
+        // across Bandit (p06/object053, p05/object332, sibling p06/object039), Robed Elder (p05/p06/p16 object316),
+        // Classical Statue (p04/p05/p06/p26 object035), and all 7 Forest Moon Dwarves (p14/object335..341).
         {
             var spriteSpecs = new[] {
                 ("p06/object053.png", 3, false),
@@ -95,6 +136,13 @@ public partial class RouteCheck
                 ("p05/object035.png", 1, false),
                 ("p06/object035.png", 1, false),
                 ("p26/object035.png", 1, true),
+                ("p14/object335.png", 3, false),
+                ("p14/object336.png", 3, false),
+                ("p14/object337.png", 3, false),
+                ("p14/object338.png", 3, false),
+                ("p14/object339.png", 3, false),
+                ("p14/object340.png", 3, false),
+                ("p14/object341.png", 3, false),
             };
             foreach (var (rel, frames, advOnly) in spriteSpecs)
             {
@@ -426,6 +474,33 @@ public partial class RouteCheck
 
             await SnapWorld("cc-newlake-oldman-modern", 425, yawOffset: 0.0f, pitch: 0.0f, noon: true, tile: new(14, 6), dir: "Up");
             await SnapWorld("cc-newlake-statue-modern", 425, yawOffset: 0.0f, pitch: 0.0f, noon: true, tile: new(7, 3), dir: "Down");
+
+            // 13. Wave #254 live rendered captures:
+            //     (a) Dor Grestin (Map 339): Modern lush woodland floor (p14/floor011) + HD Dwarf Woman (339), Villager (336), Ranger (337), plus Classic (B) reference
+            //     (b) Dor Kiredon (Map 343): HD Dwarf Chieftain (335) Modern vs Classic (B)
+            await SnapWorld("cc-dor-grestin-modern", 339, yawOffset: 0.0f, pitch: -0.05f, noon: true, tile: new(11, 6), dir: "Left");
+            await Tap(Key.B);
+            await Frames(3);
+            if (Rendered)
+            {
+                using var imgGrestinC = await TownFrame(g.World!.GetViewport());
+                Check(imgGrestinC.SavePng(Path.Combine(_out, "cc-dor-grestin-classic.png")) == Error.Ok, "Captured cc-dor-grestin-classic");
+            }
+            await Tap(Key.B);
+            await Frames(2);
+            await SnapWorld("cc-dor-grestin-villager-modern", 339, yawOffset: 0.0f, pitch: -0.04f, noon: true, tile: new(16, 21), dir: "Right");
+            await SnapWorld("cc-dor-grestin-ranger-modern", 339, yawOffset: 0.0f, pitch: -0.04f, noon: true, tile: new(28, 9), dir: "Left");
+
+            await SnapWorld("cc-dor-kiredon-chieftain-modern", 343, yawOffset: 0.0f, pitch: -0.03f, noon: true, tile: new(14, 6), dir: "Up");
+            await Tap(Key.B);
+            await Frames(3);
+            if (Rendered)
+            {
+                using var imgKiredonC = await TownFrame(g.World!.GetViewport());
+                Check(imgKiredonC.SavePng(Path.Combine(_out, "cc-dor-kiredon-chieftain-classic.png")) == Error.Ok, "Captured cc-dor-kiredon-chieftain-classic");
+            }
+            await Tap(Key.B);
+            await Frames(2);
         }
         else
         {

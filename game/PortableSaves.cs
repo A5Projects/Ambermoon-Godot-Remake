@@ -13,7 +13,8 @@ internal static class PortableSaves
         if (OS.HasFeature("editor")) return ProjectSettings.GlobalizePath("res://..");
         if (_resolvedGameDir != null) return _resolvedGameDir;
         string exeDir = Path.GetDirectoryName(OS.GetExecutablePath())!;
-        string probeDir = Directory.Exists(Path.Combine(exeDir, "Saves")) ? Path.Combine(exeDir, "Saves") : exeDir;
+        string savesDir = NativeSaveSlots.FindDirectory(exeDir, "Saves") ?? Path.Combine(exeDir, "Saves");
+        string probeDir = Directory.Exists(savesDir) ? savesDir : exeDir;
         if (CanWriteDirectory(probeDir)) return _resolvedGameDir = exeDir;
         string fallback = OS.GetUserDataDir();
         GD.PushWarning($"Executable folder '{exeDir}' is not writable; using user data folder '{fallback}'.");
@@ -50,14 +51,17 @@ internal static class PortableSaves
             {
                 game = WritableBaseDirectory();
             }
-            string root = Path.Combine(game, "Saves");
-            if (Checkpoint.RegPractice) root = Path.Combine(root, "practice");
-            return Path.GetFullPath(Path.Combine(root, CampaignEdition.SaveFolder));
+            string root = NativeSaveSlots.ResolveDirectoryOrCanonical(game, "Saves");
+            if (Checkpoint.RegPractice) root = NativeSaveSlots.ResolveDirectoryOrCanonical(root, "practice");
+            return Path.GetFullPath(NativeSaveSlots.ResolveDirectoryOrCanonical(root, CampaignEdition.SaveFolder));
         }
     }
 
     internal static bool IsLocal(string folder) =>
-        string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)), Folder, StringComparison.OrdinalIgnoreCase);
+        string.Equals(
+            Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)),
+            Path.TrimEndingDirectorySeparator(Folder),
+            OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
 
     internal static NativeSlot? Latest() => NativeSaveSlots.Preferred(Folder,NativeSaveSlots.List(Folder));
 

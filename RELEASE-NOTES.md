@@ -1,6 +1,6 @@
-# Ambermoon Godot Remake v0.4.0 (Beta)
+# Ambermoon Godot Remake v0.5.0 (Beta)
 
-**Ambermoon Godot Remake** is a faithful Godot 4.7.2 (C# / Forward+ Vulkan) remake of Thalion Software’s 1993 Amiga RPG classic **Ambermoon**, running the complete **Ambermoon.net Advanced 1.33** campaign in English and German with real-time lighting, all-new optional HD artwork, instant Classic/HD art switching in multiple combinations, modern Dusk Stone UI, and bidirectional **Ambermoon.net** save compatibility.
+**Ambermoon Godot Remake** is a faithful Godot 4.7.2 (C# / Forward+ Vulkan) remake of Thalion Software’s 1993 Amiga RPG classic **Ambermoon**, running the complete **Ambermoon.net Advanced 1.33** campaign in English and German with real-time lighting, all-new optional HD artwork, instant Classic/HD art switching in multiple combinations, modern Dusk Stone UI, full hybrid controller support, and bidirectional **Ambermoon.net** save compatibility on **Windows x64** and **Linux `x86_64`**.
 
 > ### This is very much a BETA version, although feature complete. Feel free to report issues, bugs and ideas.
 > At least the first two will quickly be checked and addressed.
@@ -9,71 +9,101 @@
 
 ---
 
-## What’s New Since `v0.3.1`
+## What’s New Since `v0.4.0`
 
-### 3-Tier Difficulty Overhaul, Equipment Breakage & Progression
-- **Rebalanced 3-Tier Difficulty (`Story` / `Normal` / `Hard`) + Live Settings Summary**: Renamed `Original` display label to **`Normal`** (DE: **`Story` / `Normal` / `Schwer`**, 100% backwards-compatible with existing `settings.ini`) and added a live summary directly under **Settings → Gameplay → Combat difficulty** that updates immediately when cycling:
-  - **Enemy Strength**: **Story** keeps gentle Story damage/hit scaling; **Normal** uses authentic base enemy stats (`1.0×`); **Hard** boosts enemy damage (`+25%`) and enemy hit chance (`+10`).
-  - **Party Physical Miss Rates**: **Story** floors hit chance at `85%`; **Normal** cuts classic miss rate to `¼`; **Hard** cuts classic miss rate to `½`.
-  - **Canonical 40-Item Equipment Breakage + Repair Support**: Extracted all 40 canonical breakable weapons, shields, armor, and tools directly from Original 1.22 / Advanced 1.33 `Objects.amb` — scaled to **`0%`** (Story), **`¼`** classic (Normal), and **`½`** classic (Hard). Broken gear persists in `Worn` slots with zero stat bonuses until repaired, and **Repair Item** (`Spell 56`) now lists **`Equipped (broken):`** items directly alongside pack items.
-  - **Spell Casting & Scroll Learning**: Unified across combat spells, field spells, and spell scrolls — **`100%`** success on Story, **`½`** classic fail chance on Normal, and **classic** probability on Hard.
-  - **Difficulty-Scaled Carry Weight Limit**: **`2.0 kg/STR`** (Story), **`1.0 kg/STR`** (Normal), and **`0.5 kg/STR`** (Hard, `+999 g`), updating immediately when toggling difficulty while preserving the lighter item, gold, and food weights.
-- **Hero 2nd Attack at Level 16 & APR Progression Fix**: Fixed the Attacks-Per-Round formula (`1 + level / aprLevels`) so companions unlock additional attacks on schedule, granted the Hero a 2nd attack per round at **Level 16** across Original & Advanced campaigns, and added automatic APR synchronization when loading existing Level 16+ saves.
+### First Linux `x86_64` Beta Build & Cross-Platform Hardening
+- **Native Linux `x86_64` Standalone Release**: Ships as `Ambermoon-Godot-Remake-v0.5.0-linux-x86_64.tar.gz` with a self-contained .NET 8 Linux runtime (`data_Ambermoon_linuxbsd_x86_64/`), convenience `./play.sh` wrapper (explicit POSIX `0755` permissions on both `play.sh` and `Ambermoon.x86_64`), and bilingual English/German install guide.
+  - *Validation note*: All 14/14 automated gameplay, combat, controller, and save/load verification suites plus a WSLg graphical rendering check passed on Ubuntu 26.04 Linux (`ext4`), with limited native desktop GPU testing so far.
+  - Uses **Vulkan Forward+** by default (Mesa RADV/ANV or proprietary NVIDIA Vulkan), with OpenGL fallback (`./play.sh --rendering-method gl_compatibility`) and XWayland fallback (`./play.sh --display-driver x11`) documented in the bundled `README.txt`.
+- **Portable Shader Hardening**: Fixed 4 GLSL/Vulkan `smoothstep()` argument-ordering edge cases across 3D/world shaders for strict Linux/Mesa/Vulkan driver portability.
+- **Case-Sensitive Linux `ext4` Save & Import Hardening**: Hardened `Save.XX` directory discovery and external Ambermoon.net save-folder imports so mixed-case Windows/classic filenames (`save.01`, `party_data.amb`, etc.) load and save cleanly on case-sensitive Linux filesystems, with automatic fallback to `~/.local/share/Ambermoon Godot Port/` in read-only directories.
 
-### UI, Shop Inspection & Quality-of-Life
-- **Prominent Dusk Stone Level-Up Dialog (`LEVEL UP!` / `STUFENAUFSTIEG!`) & Combat Victory Banner**:
-  - Added a celebratory Dusk Stone Level-Up modal (`page: "level-up"`) showing Redrawn/Classic companion portraits, `Level X → Y` / `Stufe X → Y` pills, color-coded `+HP`/`+LP`, `+SP`, `+SLP`, and `+TP` stat chips, and a golden **`★ Attacks per round: 1 → 2!`** (`★ Angriffe pro Runde: 1 → 2!`) milestone bar whenever APR increases — scrollable for multi-companion level-ups and cleanly dismissible via `Continue ↵`, `Enter`, `Space`, or `Esc`.
-  - Added a golden **`★ LEVEL UP!`** (`★ STUFENAUFSTIEG!`) banner above the rolling combat log on Victory and automatic popup display after combat, spoils, dialogue, or exploration XP gains.
-- **Companion Dismissal Confirmation With `Cancel` Button**: Asking a companion to leave now opens a clear confirmation step with side-by-side **`Cancel Esc`** (`Abbrechen Esc`) and crimson **`Dismiss ↵`** (`Entlassen ↵`) buttons — clicking **Cancel**, clicking the Exit door icon, or pressing **`Esc`** safely aborts with the companion’s party slot, inventory, worn gear, and vitals 100% untouched.
-- **Trader / Shop Full Item Details & Magic Effects**: Shops and chests now share Inventory’s full item-inspection layout right inside the top detail card — displaying **`ATK`/`DEF`/`M-ATK`/`M-DEF`**, **`1-handed`/`2-handed`** & finger slots, **`HP`/`SP`**, **Attribute & Skill bonuses**, **armor/weapon skill penalties**, **Spell/Potion/Scroll effects, schools, charges & SLP costs** (e.g. *Moon Amulet* / *Mond Amulett* at Theresa’s Jewelry Shop), and color-coded **Allowed Classes & Gender** for the active companion. Merchant wares show full identified stats, while player backpack items in Sell & Chest modes respect the identified flag (hiding unrevealed magic properties on unidentified loot until identified).
-- **Manual “Check for updates” Button (Title Screen & `Esc → Info`)**: Added a strictly opt-in **`Check for updates`** button on both the Title Screen and the in-game **Info** screen that checks GitHub Releases only when clicked (zero automatic background network traffic), showing up-to-date status or a clickable link to the latest release.
+### Hybrid Controller Support & Visual Layout Chart
+- **Seamless Gamepad + Keyboard/Mouse Play**: Full hybrid controller support (`GamepadController`) automatically switches between controller and mouse/keyboard without restarting:
+  - **Left Stick / D-Pad**: Analog exploration movement & strafing (`L3` toggles sprint) or steel-dagger virtual cursor in menus (hold **`LT`** for precision cursor speed).
+  - **Right Stick / `R3`**: 3D look, 2D zoom, scrollable lists, and **`R3`** **Quick action (double-click)**.
+  - **`LB` / `RB`**: Hold **`LB`** for the centered radial Action Wheel; tap **`RB`** to toggle the in-world context menu cleanly (and use **`LB` / `RB`** to cycle menu tabs).
+  - **`A` / `B` / `X` / `Y` / `Start` / `Back` / `LT` / `RT`**: Interact/Select, Cancel/Back, Inventory & sticky Pick/Drop (with instant `FULL` badge feedback), Map / Right-click, Party menu, Quest journal, and active party-member switching.
+- **Remappable Quick Double-Click & Worn-Gear Double-Click Unequip**: Added a remappable **Quick action (double-click)** binding under **Settings → Keybindings** (defaults to **`R3`** on controller; left unbound on keyboard/mouse by default) and enabled double-clicking worn equipment slots to unequip straight into the backpack.
+- **In-Game Xbox Layout Diagram (`Esc → Info → Controller`)**: Added localized **Keyboard** / **Controller** tabs inside **Esc → Info** with a clear visual Xbox controller diagram and live controller status footer.
+- **Complete Hard-Disable Gate (`Controller support → Off`)**: Added **`Settings → Controls → Controller support`** (`On` / `Off`) and **`Controller sensitivity`**; setting it to **`Off`** blocks 100% of gamepad input — including UI navigation — so plugged-in flight sticks, steering wheels, or drifting pads never interfere.
 
-### HD Visual Polish & Sprite Parity
-- **Modern Bandit 1:1 Standing Height Parity**: Reframed Modern Bandit sprites in *Rogue’s Wine Cellar* (`p06/object053.png`), sibling bandit creatures (`p06/object039.png`), and outdoor towns (`p05/object332.png`) so standing height and foot grounding match Classic sprites **1:1**.
-- **Robed Old Man / Elder HD Sprites**: Installed height-matched 3-frame HD sprites (`object316.png`) across all matching palettes (`p05` Burnville, Newlake, Illien, Cavetown; `p06` cellars/libraries; and `p16` Gadlon Cellars).
-- **Newlake Classical Granite Statue HD Sprites**: Installed crisp classical carved-granite HD statue sprites (`object035.png`, with draped cobalt-blue & terracotta sash and mosaic plinth, zero fringe) across all 4 palettes (`p04`, `p05`, `p06`, `p26`) including Newlake, Illien, Temple of Gala, Baron’s Palace, Luminor’s & Lebab’s Towers, Sansri’s Temple, and Gral Temple.
+### Display Quality Presets (`Low` / `Medium` / `High` / `Custom`)
+- **One-Click GPU Scaling**: Added **`Settings → Display → Quality preset`** (**`Low` / `Medium` / `High` / `Custom`**) to configure 3D resolution scale, Edge antialiasing, and Dungeon GI (SDFGI) together for desktop GPUs, laptops, and handhelds (such as Steam Deck), automatically switching to **`Custom`** whenever individual settings are adjusted.
+
+### Forest Moon & Dor Grestin HD Artwork
+- **Dor Grestin Woodland Floor**: Replaced Dor Grestin’s outdoor floor (`floor011`) with seamless mossy woodland flooring matching the Forest Moon’s HD palette.
+- **All 7 Forest Moon HD Dwarf NPCs**: Added height-matched HD sprites for all 7 Forest Moon dwarf NPCs across Dor Grestin and surrounding Forest Moon locations.
+
+### Gameplay, Combat & Save/Load Polish
+- **Level-Up Popup Fix & Settings Toggle**: Fixed edge cases where the Dusk Stone `LEVEL UP!` modal could be skipped after combat or exploration XP gains, and added an optional **`Settings → Gameplay → Level-up popup`** (`On` / `Off`) toggle.
+- **Auto-Battle Round-1 Manual Order Preservation**: Enabling Auto-Battle (`U`) after already assigning manual Round-1 orders now preserves those orders instead of overwriting them.
+- **Savegame Sorting (`Date` / `Name`) & European Dates**: Added a **`Sort: Date`** / **`Sort: Name`** toggle on Save/Load screens and standardized timestamps to European **`dd-MM-yyyy HH:mm`** format while keeping **Quicksave** and **Autosave** pinned at the top.
+- **Eagle Dismount & Terrain Safety**: Dismount the Eagle (and other transports) using **`F`**, **`Space`**, or **Right-click**, backed by landing terrain checks that prevent dismounting onto water or impassable tiles.
+- **Obstructed 3D Save Tile-Center Recovery**: Native 3D saves that place the party at an obstructed tile center now automatically recover onto open ground within that same tile (failing safely without moving the party if the entire tile is blocked).
 
 ---
 
-## Download & Install (Windows x64)
+## Download & Install
 
-1. Download **`Ambermoon-Godot-Remake-v0.4.0-win64.zip`** (`501.55 MiB`) below.
-2. Extract the archive to any folder (it unpacks cleanly into `Ambermoon-Godot-Remake-v0.4.0/`).
+### Windows x64
+
+1. Download **`Ambermoon-Godot-Remake-v0.5.0-win64.zip`** (`504.07 MiB`) below.
+2. Extract the archive to any folder (it unpacks cleanly into `Ambermoon-Godot-Remake-v0.5.0/`).
 3. Launch **`Ambermoon.exe`** (keep `data_Ambermoon_windows_x86_64` in the same folder — the .NET 8 runtime is self-contained).
+
+### Linux `x86_64` (Beta)
+
+1. Download **`Ambermoon-Godot-Remake-v0.5.0-linux-x86_64.tar.gz`** (`494.50 MiB`) below.
+2. Extract and launch:
+   ```bash
+   tar -xzf Ambermoon-Godot-Remake-v0.5.0-linux-x86_64.tar.gz
+   cd Ambermoon-Godot-Remake-v0.5.0-linux-x86_64
+   ./play.sh
+   ```
+   (or `./Ambermoon.x86_64`; keep `data_Ambermoon_linuxbsd_x86_64/` beside the binary).
+3. If needed, run `./play.sh --rendering-method gl_compatibility` (OpenGL fallback for older GPUs/VMs/WSL2; SDFGI requires Vulkan) or `./play.sh --display-driver x11` (XWayland fallback).
 
 ---
 
 ## Checksum Verification (`SHA-256`)
 
 ```text
-0653d36356d8bbdc6a954d4c3831142c1fd316b24dea432cd0db0f75cf7d8abd  Ambermoon-Godot-Remake-v0.4.0-win64.zip
+2daffca25d6a3c9e2be99e2b6ac831de710d0c782391c175921e89c2848e1ba2  Ambermoon-Godot-Remake-v0.5.0-win64.zip
+6f6f11bea17c322f28758a31ff0d109242f69411ea6eb5f1ad78bbc50cbf68d8  Ambermoon-Godot-Remake-v0.5.0-linux-x86_64.tar.gz
 ```
 
 Verify in Windows PowerShell:
 
 ```powershell
-Get-FileHash .\Ambermoon-Godot-Remake-v0.4.0-win64.zip -Algorithm SHA256
+Get-FileHash .\Ambermoon-Godot-Remake-v0.5.0-win64.zip -Algorithm SHA256
+```
+
+Verify on Linux:
+
+```bash
+sha256sum Ambermoon-Godot-Remake-v0.5.0-linux-x86_64.tar.gz
 ```
 
 ---
 
 ## Controls Quick-Card
 
-| Keys | Action |
+| Keys / Controller | Action |
 |---|---|
-| `W A S D` / Arrows | Walk & strafe (hold Left Mouse in 2D to steer seamlessly across overworld borders) |
-| Mouse / `Q` & `E` | Look / turn in first person (`X` hold / `C` toggle free mouse · or **Settings → Controls**) |
-| `Shift` / `Caps Lock` | Sprint / toggle sprint |
-| `Space` / `Enter` / Right Mouse | Interact, confirm (closed shops default to **Leave**), or open context menu |
-| `Tab` / MMB · `H` / `Num 1–9` | Centered radial action wheel · 9-block quick HUD |
-| `1–6` · `Alt+1`–`Alt+6` | Select party member 1–6 · Open member 1–6 inventory directly |
-| `I` · `F8` | Inventory (`Sort` & double-click Use/Equip) · Party & formation |
+| `W A S D` / Arrows · `LS` / D-Pad | Walk & strafe (hold Left Mouse in 2D to steer seamlessly across overworld borders) |
+| Mouse / `Q` & `E` · `RS` | Look / turn in first person (`X` hold / `C` toggle free mouse · or **Settings → Controls**) |
+| `Shift` / `Caps Lock` · `L3` | Sprint / toggle sprint |
+| `Space` / `Enter` / Right Mouse · `A` / `RB` | Interact, confirm (closed shops default to **Leave**), dismount Eagle, or toggle context menu |
+| `Tab` / MMB · `LB` · `H` / `Num 1–9` | Centered radial action wheel · 9-block quick HUD |
+| `1–6` · `Alt+1`–`Alt+6` · `LT` / `RT` | Select party member 1–6 · Open member 1–6 inventory directly |
+| `I` · `X` · `R3` · `F8` | Inventory (`Sort`, double-click Use/Equip/Unequip, `X` sticky Pick/Drop, `R3` Quick double-click) · Party & formation |
 | Right-click `-` / `+` | Jump to Min (`1`) or Max in Trade / Chest / Drop / Transfer pickers |
-| `J` / `F7` · `M` · `G` | Quest journal · Local 3D automap or overworld World Map · Fast travel points |
-| `R` · `T` · `F` | Camp (magic, scrolls, status icons & transfers) · Wait (1 hour) · Board / dismount |
+| `J` / `F7` (`Back`) · `M` (`Y`) · `G` | Quest journal · Local 3D automap or overworld World Map · Fast travel points |
+| `R` · `T` · `F` | Camp (magic, scrolls, status icons & transfers) · Wait (1 hour) · Board / dismount (terrain-safe) |
 | `F5` / `Ctrl+S` · `F9` | Dedicated Quicksave · Quickload (exploration, combat, & Game Over) |
-| `U` · `B` / `P` / `V` · `F12` | Auto-Battle · HD/Classic/Scenery toggles · Screenshot |
-| `Esc` / `F10` | Party menu (2D/3D/Scenery/Portraits locks & manual **Check for updates** in Info), Save/Load, Settings (**Story / Normal / Hard** difficulty & Combat speed) |
+| `U` · `B` / `P` / `V` · `F12` | Auto-Battle (preserves Round-1 manual orders) · HD/Classic/Scenery toggles · Screenshot |
+| `Esc` / `F10` (`Start`) | Party menu (Save `Date`/`Name` sort, 2D/3D/Scenery/Portraits locks, **Info → Keyboard / Controller** & **Check for updates**), Settings (**Quality preset**, **Controller support**, **`Story / Normal / Hard`** difficulty, **Level-up popup**) |
 
 ---
 
@@ -88,4 +118,4 @@ Get-FileHash .\Ambermoon-Godot-Remake-v0.4.0-win64.zip -Algorithm SHA256
 
 ## Feedback & Bug Reports
 
-Found a bug, visual glitch, quest edge case, or save-import issue? Please open an issue at [github.com/A5Projects/Ambermoon-Godot-Remake/issues](https://github.com/A5Projects/Ambermoon-Godot-Remake/issues) with your language (EN/DE), map/location, and steps to reproduce!
+Found a bug, visual glitch, Linux GPU/driver quirk, quest edge case, or save-import issue? Please open an issue at [github.com/A5Projects/Ambermoon-Godot-Remake/issues](https://github.com/A5Projects/Ambermoon-Godot-Remake/issues) with your platform (Windows / Linux distro & GPU), language (EN/DE), map/location, and steps to reproduce!

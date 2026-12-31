@@ -191,16 +191,20 @@ public partial class RouteCheck
             NativeSaveSlots.FindSlot(PortableSaves.Folder,1)!=null,
             "Autosave writes dedicated Save.30, becomes the latest Continue target, and leaves Quicksave and manual Slot 01 intact.");
 
-        // Verify Quicksave + Autosave pinned at top, clean labels, and Autosave read-only on Save tab.
+        // Verify Quicksave + Autosave pinned at top, clean labels, European dd-MM-yyyy HH:mm dates, and Autosave read-only on Save tab.
         await Tap(Key.Escape); await PressControl("ActionSave");
         var pinnedList=ExchangeControl<ItemList>("ExchangeSlots");
+        var euroDateRx=new System.Text.RegularExpressions.Regex(@"\b\d{2}-\d{2}-\d{4}\s+\d{2}:\d{2}\b");
         Check(pinnedList.ItemCount>=3 &&
             pinnedList.GetItemText(0).StartsWith("Quicksave",StringComparison.Ordinal) &&
             pinnedList.GetItemText(1).StartsWith("Autosave",StringComparison.Ordinal) &&
             pinnedList.GetItemText(2).StartsWith("Slot 01",StringComparison.Ordinal) &&
-            !pinnedList.GetItemText(0).Contains("29",StringComparison.Ordinal) &&
-            !pinnedList.GetItemText(1).Contains("30",StringComparison.Ordinal),
-            "Save/Load browser pins Quicksave and Autosave at the top with clean labels and no Slot 29/30 numbering.");
+            !pinnedList.GetItemText(0).Contains("Slot 29",StringComparison.Ordinal) &&
+            !pinnedList.GetItemText(1).Contains("Slot 30",StringComparison.Ordinal) &&
+            euroDateRx.IsMatch(pinnedList.GetItemText(0)) &&
+            euroDateRx.IsMatch(pinnedList.GetItemText(1)) &&
+            euroDateRx.IsMatch(pinnedList.GetItemText(2)),
+            $"Save/Load browser pins Quicksave and Autosave at top with European dd-MM-yyyy HH:mm timestamps ('{pinnedList.GetItemText(0)}').");
         await Capture("save-slots-pinned");
         pinnedList.Select(1); pinnedList.EmitSignal(ItemList.SignalName.ItemSelected,1L); await Frames(1);
         Check(!ExchangeControl<Button>("ImportSlot").Disabled &&
@@ -264,6 +268,154 @@ public partial class RouteCheck
         g.RememberLocalSlot(savedSlot);
         Check(newer.Number!=savedSlot.Number && PortableSaves.Latest()?.Number==savedSlot.Number,
             "The active Quicksave slot remains the Continue target even when a manual slot was written more recently.");
+
+        // Verify Save Sort (Date newest-first vs Name A->Z), Quicksave/Autosave pinning, selection preservation, and European dd-MM-yyyy HH:mm formatting
+        NativeSaveBrowser.ResetSortMode();
+        var sortDir=Directory.CreateDirectory(Path.Combine(root,"sort-check")).FullName;
+        var snap=Checkpoint.Capture(g);
+        var sQuick=NativeSaveSlots.SaveQuick(snap,sortDir);
+        var sAuto=NativeSaveSlots.SaveAuto(snap,sortDir);
+        var sOldZebra=NativeSaveSlots.Export(snap,sortDir,"Zebra Keep");
+        var sMidAlch=NativeSaveSlots.Export(snap,sortDir,"Alchemist Tower");
+        var sNewMisty=NativeSaveSlots.Export(snap,sortDir,"Misty Harbor");
+        static void StampUtc(NativeSlot slot,DateTime localDt)
+        {
+            var utc=DateTime.SpecifyKind(localDt,DateTimeKind.Local).ToUniversalTime();
+            File.SetLastWriteTimeUtc(Path.Combine(slot.Directory,NativeSave.Names[0]),utc);
+        }
+        StampUtc(sOldZebra,new DateTime(2026,1,15,9,5,0));
+        StampUtc(sMidAlch,new DateTime(2026,6,20,14,30,0));
+        StampUtc(sNewMisty,new DateTime(2026,12,30,18,45,0));
+        StampUtc(sQuick,new DateTime(2026,12,30,18,50,0));
+        StampUtc(sAuto,new DateTime(2026,12,30,18,48,0));
+
+        await Open(sortDir);
+        var sortBtn=ExchangeControl<Button>("SaveSortToggle");
+        var sortList=ExchangeControl<ItemList>("ExchangeSlots");
+        Check(sortBtn.Text==GameText.T("Sort: Date") && sortList.ItemCount==5 &&
+            sortList.GetItemText(0).StartsWith("Quicksave",StringComparison.Ordinal) &&
+            sortList.GetItemText(1).StartsWith("Autosave",StringComparison.Ordinal) &&
+            sortList.GetItemText(2).Contains("Misty Harbor",StringComparison.Ordinal) && sortList.GetItemText(2).Contains("30-12-2026 18:45",StringComparison.Ordinal) &&
+            sortList.GetItemText(3).Contains("Alchemist Tower",StringComparison.Ordinal) && sortList.GetItemText(3).Contains("20-06-2026 14:30",StringComparison.Ordinal) &&
+            sortList.GetItemText(4).Contains("Zebra Keep",StringComparison.Ordinal) && sortList.GetItemText(4).Contains("15-01-2026 09:05",StringComparison.Ordinal),
+            $"Sort: Date orders manual saves newest-first with European dd-MM-yyyy HH:mm dates and pins Quicksave/Autosave on top ('{sortList.GetItemText(2)}').");
+        await Capture("save-sort-date");
+
+        sortList.Select(3); sortList.EmitSignal(ItemList.SignalName.ItemSelected,3L); await Frames(1);
+        await PressControl("SaveSortToggle");
+        Check(sortBtn.Text==GameText.T("Sort: Name") &&
+            sortList.GetItemText(0).StartsWith("Quicksave",StringComparison.Ordinal) &&
+            sortList.GetItemText(1).StartsWith("Autosave",StringComparison.Ordinal) &&
+            sortList.GetItemText(2).Contains("Alchemist Tower",StringComparison.Ordinal) &&
+            sortList.GetItemText(3).Contains("Misty Harbor",StringComparison.Ordinal) &&
+            sortList.GetItemText(4).Contains("Zebra Keep",StringComparison.Ordinal) &&
+            sortList.GetSelectedItems().SequenceEqual(new[]{2}),
+            "Sort: Name orders manual saves alphabetically A->Z, keeps Quicksave/Autosave pinned on top, and preserves selection.");
+        await Capture("save-sort-name");
+
+        await PressControl("SaveSortToggle");
+        Check(sortBtn.Text==GameText.T("Sort: Date") && sortList.GetItemText(2).Contains("Misty Harbor",StringComparison.Ordinal),
+            "Toggling sort again cleanly returns to newest-first Date order.");
+        await Tap(Key.Escape); await Tap(Key.Escape);
+
+        // Wave #282: Display Quality Preset model (Low / Medium / High / Custom)
+        const string presetCfg = "user://check-graphics-preset.cfg";
+        string absPresetCfg = ProjectSettings.GlobalizePath(presetCfg);
+        bool savedGlobalFunds = InventoryState.UseGlobalFunds;
+        try
+        {
+            if (File.Exists(absPresetCfg)) File.Delete(absPresetCfg);
+            var p = new ExplorerPreferences(presetCfg);
+            Check(p.ResolvedGraphicsPreset == GraphicsPreset.High && p.Scale == 1 && p.Edges == 1 && p.DungeonGi,
+                "Default display settings classify cleanly as High preset (100%, 2x MSAA, Dungeon GI On).");
+            p.ApplyGraphicsPreset(GraphicsPreset.Low);
+            Check(p.ResolvedGraphicsPreset == GraphicsPreset.Low && p.Scale == 0 && p.Edges == 0 && !p.DungeonGi,
+                "Low preset applies 75%, MSAA Off, Dungeon GI Standard.");
+            p.ApplyGraphicsPreset(GraphicsPreset.Medium);
+            Check(p.ResolvedGraphicsPreset == GraphicsPreset.Medium && p.Scale == 1 && p.Edges == 1 && !p.DungeonGi,
+                "Medium preset applies 100%, 2x MSAA, Dungeon GI Standard.");
+            p.Edges = 2; // 4x MSAA
+            Check(p.ResolvedGraphicsPreset == GraphicsPreset.Custom,
+                "Manually tweaking Edge antialiasing switches ResolvedGraphicsPreset to Custom.");
+            p.Scale = 2; p.DungeonGi = true;
+            Check(p.ResolvedGraphicsPreset == GraphicsPreset.Custom && p.Save() == Error.Ok &&
+                  new ExplorerPreferences(presetCfg).ResolvedGraphicsPreset == GraphicsPreset.Custom,
+                "Custom combination persists and re-classifies cleanly as Custom on reload.");
+            p.ApplyGraphicsPreset(GraphicsPreset.High);
+            Check(p.ResolvedGraphicsPreset == GraphicsPreset.High && p.Scale == 1 && p.Edges == 1 && p.DungeonGi,
+                "Applying High preset restores default High combination cleanly.");
+            p.ApplyGraphicsPreset(GraphicsPreset.Custom);
+            Check(p.ResolvedGraphicsPreset == GraphicsPreset.High,
+                "ApplyGraphicsPreset(Custom) is a safe no-op leaving settings intact.");
+        }
+        finally
+        {
+            if (File.Exists(absPresetCfg)) File.Delete(absPresetCfg);
+            InventoryState.UseGlobalFunds = savedGlobalFunds;
+            g.ActivePreferences.ApplyControls();
+        }
+
+        // Wave #282: Linux case-insensitive save path resolution & PortableSaves.IsLocal
+        Check(NativeSaveSlots.IsSaveSlotDirectoryName("Save.01", out int n1) && n1 == 1 &&
+              NativeSaveSlots.IsSaveSlotDirectoryName("save.09", out int n9) && n9 == 9 &&
+              NativeSaveSlots.IsSaveSlotDirectoryName("SAVE.29", out int n29) && n29 == 29 &&
+              !NativeSaveSlots.IsSaveSlotDirectoryName("Save.ab", out _) &&
+              !NativeSaveSlots.IsSaveSlotDirectoryName("Save.1", out _) &&
+              NativeSaveSlots.IsPreviousBackupName(".godot-previous-07", out int b7) && b7 == 7 &&
+              NativeSaveSlots.IsPreviousBackupName(".GODOT-PREVIOUS-30", out int b30) && b30 == 30 &&
+              !NativeSaveSlots.IsPreviousBackupName(".godot-previous-xx", out _),
+            "Case-insensitive Save.?? and .godot-previous-?? name matchers validate slot numbers strictly.");
+
+        string caseRoot = Path.Combine(root, "case-probe-" + Guid.NewGuid().ToString("N"));
+        string lowerSaves = Path.Combine(caseRoot, "saves");
+        string lowerLang = Path.Combine(lowerSaves, CampaignEdition.SaveFolder.ToUpperInvariant());
+        Directory.CreateDirectory(lowerLang);
+        var exportedCase = NativeSaveSlots.Export(snap, lowerLang, "Case Probe");
+        // Rename slot directory, companion, and native files to mixed/lower/upper casing
+        string mixedSlotDir = Path.Combine(lowerLang, "save.01");
+        if (!string.Equals(exportedCase.Directory, mixedSlotDir, StringComparison.Ordinal))
+        {
+            string tmpDir = Path.Combine(lowerLang, "tmp-case-01");
+            Directory.Move(exportedCase.Directory, tmpDir);
+            Directory.Move(tmpDir, mixedSlotDir);
+        }
+        (string Src, string Dst)[] renames =
+        [
+            ("Party_data.sav", "party_data.sav"),
+            ("Party_char.amb", "PARTY_CHAR.AMB"),
+            ("Chest_data.amb", "chest_data.amb"),
+            ("Merchant_data.amb", "MERCHANT_DATA.AMB"),
+            ("Automap.amb", "automap.amb"),
+            ("Godot-journey.json", "godot-journey.json")
+        ];
+        foreach (var (src, dst) in renames)
+        {
+            string? found = NativeSaveSlots.FindFile(mixedSlotDir, src);
+            Check(found != null, $"Found {src} in exported slot for case-rename test.");
+            string tmp = Path.Combine(mixedSlotDir, "tmp-" + dst);
+            File.Move(found!, tmp);
+            File.Move(tmp, Path.Combine(mixedSlotDir, dst));
+        }
+        Check(NativeSaveSlots.FindDirectory(caseRoot, "Saves") != null &&
+              NativeSaveSlots.Folder(caseRoot).Equals(lowerLang, OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase) &&
+              NativeSaveSlots.Folder(mixedSlotDir).Equals(lowerLang, OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase) &&
+              NativeSaveSlots.EnumerateSaveDirectories(lowerLang).Count() == 1 &&
+              NativeSaveSlots.HasAllNativeFiles(mixedSlotDir),
+            "Case-insensitive Folder(), FindDirectory(), FindFile(), EnumerateSaveDirectories(), and HasAllNativeFiles() resolve mixed-case save trees.");
+        var listedCase = NativeSaveSlots.List(lowerLang);
+        Check(listedCase.Length == 1 && listedCase[0].Number == 1 && listedCase[0].Name == "Case Probe" &&
+              NativeSave.IsAdvancedSlot(listedCase[0].Directory) == CampaignEdition.Advanced &&
+              NativeSaveSlots.Import(listedCase[0].Directory).Map == snap.Map,
+            "NativeSaveSlots.List/Import and NativeSave.IsAdvancedSlot read mixed-case slot directories & files cleanly.");
+        var renamedCase = NativeSaveSlots.Rename(listedCase[0], "Case Renamed");
+        var replacedCase = NativeSaveSlots.Replace(snap, renamedCase, "Case Replaced");
+        Check(replacedCase.Name == "Case Replaced" && NativeSaveSlots.List(lowerLang).Single().Name == "Case Replaced",
+            "Rename and Replace work cleanly on mixed-case save slots.");
+        Check(PortableSaves.IsLocal(PortableSaves.Folder) &&
+              PortableSaves.IsLocal(PortableSaves.Folder + Path.DirectorySeparatorChar) &&
+              !PortableSaves.IsLocal(lowerLang),
+            "PortableSaves.IsLocal matches the active portable save folder accurately.");
+
         GD.Print("Native test export: "+first.Directory);
     }
 

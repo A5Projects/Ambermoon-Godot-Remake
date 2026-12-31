@@ -427,6 +427,7 @@ internal sealed partial class InventoryScreen
                 GameText.T(GearLabel(i)) + " · " + InventorySurface.NameOf(s),
                 selected: _worn && _selected == i,
                 onSelect: () => Pick(true, index),
+                onDoubleClick: s.Empty ? null : () => Use(true, index),
                 onRightClick: () => Use(true, index),
                 onDrop: from => Drop(from, true, index),
                 draggable: true,

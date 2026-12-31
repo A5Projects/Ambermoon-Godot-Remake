@@ -1,5 +1,6 @@
 # Build & export outputs
 Windows/
+Linux/
 Release/
 game/.godot/
 game/bin/

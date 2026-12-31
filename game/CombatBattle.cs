@@ -442,23 +442,36 @@ internal sealed partial class CombatBattle
     }
     internal void ClearOrder(Combatant actor) { actor.Order=null; actor.OrderedTarget=null; }
 
-    internal void PlanAutoOrders()
+    internal void PlanAutoOrders(bool preserveManualOrders=false)
     {
         if (Outcome!=CombatOutcome.Ongoing) return;
         var party=_units.Where(u=>!u.Enemy && u.CanFight && !u.Has(CombatCondition.Panic|CombatCondition.Crazy|CombatCondition.Sleep)).ToArray();
         var enemies=_units.Where(u=>u.Enemy && u.Alive).ToArray();
         if (party.Length==0 || enemies.Length==0) return;
 
+        bool hasManualOrder=preserveManualOrders && party.Any(p=>p.Order is {} o && StillValid(p,o));
+        if (!preserveManualOrders)
+        {
+            // From Round 2 onward, release earlier fallback Parry / Round-1 Cast orders so Auto-Battle
+            // advances and attacks cleanly instead of staying stuck parrying or repeating manual spells.
+            foreach (var member in party)
+                if (member.Order is {Kind:CombatOrderKind.Parry or CombatOrderKind.Cast})
+                    ClearOrder(member);
+        }
+
         // Advance the enemy formation when no party member can act OR any melee fighter cannot reach an enemy.
+        // Skip pre-round Advance() on Round 1 when preserving already-given manual orders so manual targets/rows/spells execute intact.
         bool NeedsAdvance() =>
             !party.Any(p=>p.Order is {Kind:CombatOrderKind.Cast} || enemies.Any(e=>CanOrder(p,CombatOrderKind.Attack,e.Cell))) ||
             party.Any(p=>!p.Ranged && p.Order is not {Kind:CombatOrderKind.Cast} && !p.Has(CombatCondition.Lamed) && !enemies.Any(e=>CanOrder(p,CombatOrderKind.Attack,e.Cell)));
-        while (CanAdvance && NeedsAdvance())
-            Advance();
+        if (!hasManualOrder)
+            while (CanAdvance && NeedsAdvance())
+                Advance();
 
         var reservedMoves=new HashSet<int>();
         foreach (var member in party)
-            if (member.Order is {} existing && StillValid(member,existing) && existing.Kind==CombatOrderKind.Move)
+            if (member.Order is {} existing && StillValid(member,existing) &&
+                (existing.Kind==CombatOrderKind.Move || existing.BlinkSourceCell>=0))
                 reservedMoves.Add(existing.TargetCell);
 
         foreach (var member in party)

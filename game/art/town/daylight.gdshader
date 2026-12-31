@@ -42,7 +42,7 @@ void fragment() {
         art *= mix(1.0, vao, 0.14);
 
         if (abs(world_normal.y) < 0.5) {
-            float damp = smoothstep(0.22, 0.0, world_pos.y);
+            float damp = 1.0 - smoothstep(0.0, 0.22, world_pos.y);
             art *= 1.0 - 0.045 * damp;
             rough = clamp(rough + 0.06 * damp, 0.45, 0.98);
         }

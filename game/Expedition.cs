@@ -313,13 +313,22 @@ public partial class Expedition : Control
         _interactHintLabel.HorizontalAlignment = HorizontalAlignment.Center;
         _interactHint.Hide();
         _preferences.Bindings.Changed += RefreshInteractHint;
+        GamepadController.ModeChanged += OnGamepadModeChanged;
         RefreshInteractHint();
+    }
+
+    private void OnGamepadModeChanged(bool _)
+    {
+        RefreshInteractHint();
+        RefreshQuickMouseHint();
     }
 
     private void RefreshInteractHint()
     {
         if (_interactHint == null || _interactHintLabel == null || !GodotObject.IsInstanceValid(_interactHint)) return;
-        string lbl = _preferences.Bindings.PrimaryLabel(BindAction.Interact);
+        string lbl = GamepadController.GamepadModeActive
+            ? "A"
+            : _preferences.Bindings.PrimaryLabel(BindAction.Interact);
         if (lbl == "SPACE") lbl = GameText.T("Space");
         _interactHintLabel.Text = lbl;
         int w = Math.Clamp(lbl.Length * 9 + 18, 58, 120);
@@ -564,6 +573,12 @@ public partial class Expedition : Control
             // Cellar.Step sweeps the static map in short substeps. Sample the controls
             // once per displayed frame so turns and strides also track 120 Hz displays.
             var walk = Input.GetVector("move_left","move_right","move_down","move_up");
+            var padWalk = GamepadController.MoveVector();
+            if (padWalk.LengthSquared() > 0.0001f)
+            {
+                walk += padWalk;
+                if (walk.Length() > 1f) walk = walk.Normalized();
+            }
             if(InWorld && !_world!.Is3D && walk.IsZeroApprox() && _followingPointer)
             {
                 var direction=PointerWalkDirection();
@@ -610,7 +625,62 @@ public partial class Expedition : Control
     }
 
     private static bool MovingKeyHeld() => Input.IsActionPressed("move_left") || Input.IsActionPressed("move_right")
-        || Input.IsActionPressed("move_up") || Input.IsActionPressed("move_down");
+        || Input.IsActionPressed("move_up") || Input.IsActionPressed("move_down") || GamepadController.IsMoveHeld();
+
+    internal ExplorerPreferences ActivePreferences => _preferences;
+    internal bool IsStorySequence => Page == StorySequencePage;
+    internal bool InPartyMenu => _inPartyMenu;
+    internal bool InFirstPerson => FirstPerson;
+    internal bool In2DOverworld => InWorld && _world is { Is3D: false };
+    internal bool CanExploreWithGamepad => Page == "" && !CombatActive && !_radialOpen && !KeybindCapture.Active;
+    internal bool IsPortraitRailPage => Page is "inventory" or "character-sheet" or "camp" or "trader" or "chest" or "battle-loot" or "combat";
+    internal bool SubModalActive => _subEscape != null || (_quitConfirmModal != null && GodotObject.IsInstanceValid(_quitConfirmModal));
+    internal void RefreshPointerMode() => UpdatePointer();
+    internal void GamepadInteract() => Interact();
+    internal void GamepadCloseContext() { if (Page == "context") ClosePage(); }
+    internal void GamepadOpenInventory() { if (Page == "") OpenInventory(); else if (Page == "inventory") ClosePage(); }
+    internal void GamepadOpenAutomap() { if (Page == "") OpenAutomap(); else if (Page == "automap") ClosePage(); }
+    internal void GamepadOpenMenu() { if (Page == "") OpenExplorationMenu(); }
+    internal void GamepadToggleJournal() => ToggleJournal();
+    internal void GamepadToggleSprint()
+    {
+        FirstPersonWalk.SprintToggled = !FirstPersonWalk.SprintToggled;
+        Notify(FirstPersonWalk.SprintToggled ? "Sprint on" : "Sprint off");
+    }
+    internal bool GamepadStepMenuTab(int dir) => StepMenuTab(dir);
+    internal void ApplyGamepadLook(float yawRadians, float pitchRadians)
+    {
+        if (!FirstPerson || Page != "" || _radialOpen) return;
+        if (InWorld) _world!.Look(yawRadians, pitchRadians);
+        else if (InTown) Town!.Look(yawRadians, pitchRadians);
+        else Cellar.Look(yawRadians, pitchRadians);
+    }
+    internal void ApplyGamepadZoom2D(float delta)
+    {
+        if (InWorld && _world is { Is3D: false } && Page == "" && !_radialOpen)
+            _world.Zoom2D(delta);
+    }
+    internal bool GamepadCycleParty(int dir)
+    {
+        var members = Journal.Party.Members;
+        if (members.Count <= 1) return false;
+        int currentId = Page == "combat" && _fighter != null
+            ? _fighter.Id
+            : (_railActiveOverride ?? SelectedMemberId);
+        int curIdx = -1;
+        for (int i = 0; i < members.Count; i++)
+            if (members[i] == currentId) { curIdx = i; break; }
+        if (curIdx < 0) curIdx = 0;
+        for (int step = 1; step <= members.Count; step++)
+        {
+            int nextIdx = (curIdx + dir * step % members.Count + members.Count) % members.Count;
+            int nextId = members[nextIdx];
+            if (Page == "combat" && ActiveBattle?.Units.FirstOrDefault(u => !u.Enemy && u.Id == nextId) is not { Alive: true })
+                continue;
+            return TrySelectPartySlot(nextIdx);
+        }
+        return false;
+    }
 
 
     private void UpdateHint()
@@ -863,7 +933,7 @@ public partial class Expedition : Control
         if (!typingInField && !subModalActive && noModConflict && binds.MatchesPress(BindAction.Wait, input) && Page == "")
         { OpenWait(); GetViewport().SetInputAsHandled(); return; }
         if (!typingInField && !subModalActive && noModConflict && binds.MatchesPress(BindAction.Transport, input) && Page == "" && InWorld && CampaignTransport.Uses(MapId))
-        { Notify(_world!.ToggleTransport()); GetViewport().SetInputAsHandled(); return; }
+        { Notify(_world!.QuickToggleTransport()); GetViewport().SetInputAsHandled(); return; }
         if (!typingInField && !subModalActive && noModConflict && binds.MatchesPress(BindAction.Party, input) && Page is "" or "party")
         { if (Page == "") OpenParty(); else ClosePage(); GetViewport().SetInputAsHandled(); return; }
         if (!typingInField && !subModalActive && binds.MatchesPress(BindAction.Automap, input) &&
@@ -898,7 +968,8 @@ public partial class Expedition : Control
         if (!typingInField && !subModalActive && noModConflict && binds.MatchesPress(BindAction.ToggleScenery, input) && FirstPerson && Page == "")
         { ToggleProps(); GetViewport().SetInputAsHandled(); return; }
 
-        if (input is InputEventJoypadButton { Pressed: true } joy && _inPartyMenu && Page != "" && !subModalActive &&
+        if (ExplorerPreferences.ControllerInputEnabled && input is InputEventJoypadButton { Pressed: true } joy &&
+            _inPartyMenu && Page != "" && !subModalActive &&
             GetViewport().GuiGetFocusOwner() is not LineEdit)
         {
             if (joy.ButtonIndex == JoyButton.LeftShoulder && StepMenuTab(-1)) { GetViewport().SetInputAsHandled(); return; }
@@ -1000,7 +1071,7 @@ public partial class Expedition : Control
 
     Action? FacingInteraction()
     {
-        if (InWorld && _world!.TransportOption()!=null) return () => Notify(_world.ToggleTransport());
+        if (InWorld && _world!.TransportOption()!=null) return () => Notify(_world.QuickToggleTransport());
         if (InTown && FacingResident() is {} resident) return () => TalkToActor(resident);
         if (StoryInteraction() is {} story) return story;
         if (FacingStore() is {} shop) return () => EnterStore(shop);

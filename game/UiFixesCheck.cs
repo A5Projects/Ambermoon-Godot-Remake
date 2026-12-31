@@ -1676,6 +1676,59 @@ public partial class RouteCheck
         var settingsVer = Visible<Label>("SettingsVersionLabel");
         Check(settingsVer.Text == UpdateChecker.CurrentVersionLabel,
             $"Settings header displays version label '{settingsVer.Text}'.");
+
+        // 28b. Settings -> Display Quality preset (Low / Medium / High / Custom) live sync & unclipped 10-row layout
+        var dispPresetVal = Visible<Label>("GraphicsPresetValue");
+        var dispResVal = Visible<Label>("3DresolutionValue");
+        var dispEdgeVal = Visible<Label>("EdgeantialiasingValue");
+        var dispGiVal = Visible<Label>("DungeonGIValue");
+        var dispParent = dispGiVal.GetParent<Control>();
+        while (ExplorerPreferences.ForSession().ResolvedGraphicsPreset != GraphicsPreset.High)
+        {
+            await ClickControl(Visible<Button>("GraphicsPresetNext"));
+            await Frames(2);
+        }
+        Check(ExplorerPreferences.ForSession().ResolvedGraphicsPreset == GraphicsPreset.High &&
+            dispPresetVal.Text == GameText.T("High") &&
+            dispResVal.Text == GameText.T("100% · native") &&
+            dispEdgeVal.Text == GameText.T("2× MSAA") &&
+            dispGiVal.Text == GameText.T("High (SDFGI)") &&
+            dispGiVal.GetGlobalRect().End.Y <= dispParent.GetGlobalRect().End.Y + 1f,
+            $"In-game Display Quality preset High shows all 10 rows unclipped ('{dispPresetVal.Text}': '{dispResVal.Text}', '{dispEdgeVal.Text}', '{dispGiVal.Text}').");
+        await SnapWindow("ui-settings-display-high");
+        await ClickControl(Visible<Button>("GraphicsPresetNext"));
+        await Frames(2);
+        Check(ExplorerPreferences.ForSession().ResolvedGraphicsPreset == GraphicsPreset.Low &&
+            dispPresetVal.Text == GameText.T("Low") &&
+            dispResVal.Text == GameText.T("75%") &&
+            dispEdgeVal.Text == GameText.T("Off") &&
+            dispGiVal.Text == GameText.T("Standard"),
+            $"In-game Quality preset Low sets 75%, Off, Standard ('{dispPresetVal.Text}': '{dispResVal.Text}', '{dispEdgeVal.Text}', '{dispGiVal.Text}').");
+        await SnapWindow("ui-settings-display-low");
+        await ClickControl(Visible<Button>("GraphicsPresetNext"));
+        await Frames(2);
+        Check(ExplorerPreferences.ForSession().ResolvedGraphicsPreset == GraphicsPreset.Medium &&
+            dispPresetVal.Text == GameText.T("Medium") &&
+            dispResVal.Text == GameText.T("100% · native") &&
+            dispEdgeVal.Text == GameText.T("2× MSAA") &&
+            dispGiVal.Text == GameText.T("Standard"),
+            $"In-game Quality preset Medium sets 100% native, 2x MSAA, Standard ('{dispPresetVal.Text}').");
+        await ClickControl(Visible<Button>("EdgeantialiasingNext"));
+        await Frames(2);
+        Check(ExplorerPreferences.ForSession().ResolvedGraphicsPreset == GraphicsPreset.Custom &&
+            dispPresetVal.Text == GameText.T("Custom") &&
+            dispEdgeVal.Text == GameText.T("4× MSAA"),
+            $"Manual AA tweak flips In-game Quality preset live to Custom ('{dispPresetVal.Text}', '{dispEdgeVal.Text}').");
+        await SnapWindow("ui-settings-display-custom");
+        await ClickControl(Visible<Button>("GraphicsPresetNext"));
+        await Frames(2);
+        Check(ExplorerPreferences.ForSession().ResolvedGraphicsPreset == GraphicsPreset.High &&
+            dispPresetVal.Text == GameText.T("High") &&
+            dispResVal.Text == GameText.T("100% · native") &&
+            dispEdgeVal.Text == GameText.T("2× MSAA") &&
+            dispGiVal.Text == GameText.T("High (SDFGI)"),
+            "Cycling In-game Quality preset from Custom restores High cleanly.");
+
         await ClickControl(Visible<Button>("GameplaySettings"));
         await Frames(2);
 
@@ -1702,13 +1755,116 @@ public partial class RouteCheck
         await ClickControl(Visible<Button>("CombatdifficultyNext"));
         AssertDifficultyState(CombatDifficulty.Hard, "Hard",
             "Stronger enemies (+25%) · Higher miss, break & classic spell fail · 0.5 kg/STR.", 500);
+        var lvlPopupVal = Visible<Label>("LevelUpPopupValue");
+        Check(lvlPopupVal.Text == GameText.T("On"), $"Level-up popup setting defaults to On ('{lvlPopupVal.Text}').");
+        await ClickControl(Visible<Button>("LevelUpPopupNext"));
+        Check(lvlPopupVal.Text == GameText.T("Off"), $"Level-up popup toggles to Off ('{lvlPopupVal.Text}').");
+        await ClickControl(Visible<Button>("LevelUpPopupNext"));
+        Check(lvlPopupVal.Text == GameText.T("On"), $"Level-up popup toggles back to On ('{lvlPopupVal.Text}').");
         await SnapWindow("ui-settings-difficulty");
 
         while (g.CurrentDifficulty != savedDiff)
             await ClickControl(Visible<Button>("CombatdifficultyNext"));
+
+        // 29a. Settings -> Controls tab: Controller support On/Off, sensitivity slider dim/disable, summary & persistence
+        await ClickControl(Visible<Button>("ControlsSettings"));
+        await Frames(2);
+        var ctrlSupVal = Visible<Label>("ControllerSupportValue");
+        var ctrlSensSld = Visible<HSlider>("ControllerSensitivitySlider");
+        var ctrlSumLbl = Visible<Label>("ControllerSummary");
+        var ctrlParent = ctrlSumLbl.GetParent<Control>();
+        bool savedCtrlEnabled = ExplorerPreferences.ForSession().ControllerEnabled;
+        float savedCtrlSens = ExplorerPreferences.ForSession().ControllerSensitivity;
+        if (!savedCtrlEnabled)
+        {
+            await ClickControl(Visible<Button>("ControllerSupportNext"));
+            await Frames(2);
+        }
+        Check(ExplorerPreferences.ForSession().ControllerEnabled && ExplorerPreferences.ControllerInputEnabled &&
+            ctrlSupVal.Text == GameText.T("On") && ctrlSensSld.Editable &&
+            ctrlSumLbl.Text == GameText.T("LS Move/Cursor · RS Look/Scroll · LB Wheel · A Select · B Back · X Pick/Drop · Y Alt") &&
+            ctrlSumLbl.GetGlobalRect().End.Y <= ctrlParent.GetGlobalRect().End.Y + 1f,
+            $"In-game Settings Controls tab shows Controller support On, editable slider, and unclipped legend ('{ctrlSumLbl.Text}').");
+        await SnapWindow("ui-settings-controls-on");
+        ctrlSensSld.Value = 1.40;
+        await Frames(2);
+        Check(Mathf.IsEqualApprox(ExplorerPreferences.ForSession().ControllerSensitivity, 1.40f),
+            "In-game Controller sensitivity slider persists when adjusted.");
+        await ClickControl(Visible<Button>("ControllerSupportNext"));
+        await Frames(2);
+        Check(!ExplorerPreferences.ForSession().ControllerEnabled && !ExplorerPreferences.ControllerInputEnabled &&
+            ctrlSupVal.Text == GameText.T("Off") && !ctrlSensSld.Editable &&
+            ctrlSumLbl.Text == GameText.T("All controller inputs are ignored to prevent interference."),
+            $"In-game Settings Controls toggle Off disables slider, updates summary, and disables controller gate ('{ctrlSumLbl.Text}').");
+        await SnapWindow("ui-settings-controls-off");
+        if (savedCtrlEnabled)
+        {
+            await ClickControl(Visible<Button>("ControllerSupportNext"));
+            await Frames(2);
+        }
+        ctrlSensSld.Value = savedCtrlSens;
+        await Frames(2);
+        Check(ExplorerPreferences.ForSession().ControllerEnabled == savedCtrlEnabled &&
+            ExplorerPreferences.ControllerInputEnabled == savedCtrlEnabled &&
+            Mathf.IsEqualApprox(ExplorerPreferences.ForSession().ControllerSensitivity, savedCtrlSens),
+            "In-game Controls settings restore cleanly.");
+
         await Tap(Key.Escape);
         await Frames(2);
         Check(g.Page == "", "Closing Settings restores exploration cleanly after difficulty check.");
+
+        // 29a2. Escape -> Info two-tab switcher (Keyboard / Controller Xbox diagram) in EN & DE
+        await Tap(Key.Escape);
+        await Frames(2);
+        await ClickControl(Visible<Button>("TabInfo"));
+        await Frames(2);
+        Check(g.Page == "menu-info", "Escape -> Info opens Controls reference screen.");
+        var infoKbBtn = Visible<Button>("InfoKeyboardTab");
+        var infoPadBtn = Visible<Button>("InfoControllerTab");
+        Check(infoKbBtn.Disabled && !infoPadBtn.Disabled &&
+              infoKbBtn.Text == GameText.T("Keyboard") && infoPadBtn.Text == GameText.T("Controller"),
+            $"Info opens on localized Keyboard tab ('{infoKbBtn.Text}' / '{infoPadBtn.Text}').");
+        await SnapWindow("ui-info-keyboard");
+
+        await ClickControl(infoPadBtn);
+        await Frames(3);
+        var padDiagram = Visible<XboxControllerDiagram>("XboxControllerDiagram");
+        var padStatusLbl = Visible<Label>("InfoControllerStatus");
+        var padRect = padDiagram.GetGlobalRect();
+        string[] padCalloutIds = ["LT", "LB", "LS", "DPad", "Back", "Start", "RB", "Y", "B", "A", "X", "RS"];
+        var seenRects = new System.Collections.Generic.List<Rect2>(padCalloutIds.Length);
+        foreach (string cid in padCalloutIds)
+        {
+            var box = Visible<Control>("PadCallout_" + cid);
+            var r = box.GetGlobalRect();
+            Check(r.Position.X >= padRect.Position.X - 1f && r.Position.Y >= padRect.Position.Y - 1f &&
+                  r.End.X <= padRect.End.X + 1f && r.End.Y <= padRect.End.Y + 1f,
+                $"Xbox callout '{cid}' stays inside diagram bounds ({r} within {padRect}).");
+            foreach (var prev in seenRects)
+                Check(!prev.Intersects(r), $"Xbox callout '{cid}' does not overlap sibling callouts.");
+            seenRects.Add(r);
+            var descLbl = Visible<Label>("PadCalloutDesc_" + cid);
+            float textW = descLbl.GetThemeFont("font").GetStringSize(descLbl.Text, HorizontalAlignment.Left, -1, descLbl.GetThemeFontSize("font_size")).X;
+            Check(textW <= descLbl.Size.X + 1f,
+                $"Xbox callout '{cid}' description fits without truncation ('{descLbl.Text}': {textW:F1}px <= {descLbl.Size.X:F1}px).");
+        }
+        Check(infoPadBtn.Disabled && !infoKbBtn.Disabled &&
+              padStatusLbl.Text == GameText.T("Controller support: On · Change in Options → Controls") &&
+              Visible<Label>("InfoVersionLabel").IsVisibleInTree() &&
+              Visible<Button>("InfoGithubLink").IsVisibleInTree() &&
+              Visible<Button>("OpenKeybindings").IsVisibleInTree() &&
+              Visible<Button>("InfoCheckUpdates").IsVisibleInTree() &&
+              Visible<Button>("Leave").IsVisibleInTree(),
+            $"Info Controller tab renders Xbox diagram, status line ('{padStatusLbl.Text}'), and intact header/footer.");
+        await SnapWindow("ui-info-controller");
+
+        await ClickControl(infoKbBtn);
+        await Frames(2);
+        Check(infoKbBtn.Disabled && !infoPadBtn.Disabled, "Info switches back cleanly to Keyboard tab.");
+        await Tap(Key.Escape);
+        await Frames(2);
+        if (g.Page != "") { await Tap(Key.Escape); await Frames(2); }
+        Check(g.Page == "", "Closing Info restores exploration cleanly.");
 
         // 29b. Prominent Dusk Stone Level-Up dialog (Hero 15 -> 16 APR 1 -> 2! + multi-companion cards + deferred overlay pop)
         var savedVitals29 = q.Vitals.Capture();
@@ -1916,5 +2072,71 @@ public partial class RouteCheck
         Array.Copy(savedHeroBag30, pack.Bag, savedHeroBag30.Length);
         pack.SaveMemberItems();
         g.RefreshParty();
+
+        // 31. Save/Load Browser Sort by Date (newest first) vs Name (A->Z), Quicksave/Autosave pinning, & European dd-MM-yyyy HH:mm timestamps
+        NativeSaveBrowser.ResetSortMode();
+        string sortFolder31 = Directory.CreateDirectory(Path.Combine(_out, "ui-save-sort-" + Guid.NewGuid().ToString("N"))).FullName;
+        var snap31 = Checkpoint.Capture(g);
+        var q31 = NativeSaveSlots.SaveQuick(snap31, sortFolder31);
+        var a31 = NativeSaveSlots.SaveAuto(snap31, sortFolder31);
+        var mOld = NativeSaveSlots.Export(snap31, sortFolder31, "Zebra Bastion");
+        var mMid = NativeSaveSlots.Export(snap31, sortFolder31, "Burnville Gate");
+        var mNew = NativeSaveSlots.Export(snap31, sortFolder31, "Alchemist Tower");
+        static void SetLocalStamp(NativeSlot slot, DateTime localTime) =>
+            File.SetLastWriteTimeUtc(Path.Combine(slot.Directory, NativeSave.Names[0]),
+                DateTime.SpecifyKind(localTime, DateTimeKind.Local).ToUniversalTime());
+        SetLocalStamp(mOld, new DateTime(2026, 1, 15, 9, 5, 0));
+        SetLocalStamp(mMid, new DateTime(2026, 6, 20, 14, 30, 0));
+        SetLocalStamp(mNew, new DateTime(2026, 12, 30, 18, 45, 0));
+        SetLocalStamp(q31, new DateTime(2026, 12, 30, 18, 50, 0));
+        SetLocalStamp(a31, new DateTime(2026, 12, 30, 18, 48, 0));
+
+        await Tap(Key.Escape);
+        await Frames(2);
+        await ClickControl(Visible<Button>("ActionSave"));
+        await Frames(2);
+        var folderField31 = Visible<LineEdit>("ExchangeFolder");
+        folderField31.Text = sortFolder31;
+        folderField31.EmitSignal(LineEdit.SignalName.TextSubmitted, sortFolder31);
+        await Frames(2);
+
+        var sortToggle31 = Visible<Button>("SaveSortToggle");
+        var slotList31 = Visible<ItemList>("ExchangeSlots");
+        string quickPrefix = GameText.F($"Quicksave    {""}").TrimEnd();
+        string autoPrefix = GameText.F($"Autosave    {""}").TrimEnd();
+        Check(sortToggle31.Text == GameText.T("Sort: Date") && slotList31.ItemCount == 5
+            && slotList31.GetItemText(0).StartsWith(quickPrefix, StringComparison.Ordinal)
+            && slotList31.GetItemText(1).StartsWith(autoPrefix, StringComparison.Ordinal)
+            && slotList31.GetItemText(2).Contains("Alchemist Tower", StringComparison.Ordinal) && slotList31.GetItemText(2).Contains("30-12-2026 18:45", StringComparison.Ordinal)
+            && slotList31.GetItemText(3).Contains("Burnville Gate", StringComparison.Ordinal) && slotList31.GetItemText(3).Contains("20-06-2026 14:30", StringComparison.Ordinal)
+            && slotList31.GetItemText(4).Contains("Zebra Bastion", StringComparison.Ordinal) && slotList31.GetItemText(4).Contains("15-01-2026 09:05", StringComparison.Ordinal),
+            $"In-game Save/Load Sort: Date shows European dd-MM-yyyy HH:mm timestamps, newest first, Quicksave/Autosave pinned ('{slotList31.GetItemText(2)}').");
+        await SnapWindow("ui-saves-sort-date");
+
+        // Now set Alchemist Tower oldest so Name order differs visibly from Date order!
+        SetLocalStamp(mNew, new DateTime(2025, 11, 5, 8, 10, 0));
+        folderField31.EmitSignal(LineEdit.SignalName.TextSubmitted, sortFolder31);
+        await Frames(2);
+        Check(slotList31.GetItemText(2).Contains("Burnville Gate", StringComparison.Ordinal)
+            && slotList31.GetItemText(4).Contains("Alchemist Tower", StringComparison.Ordinal) && slotList31.GetItemText(4).Contains("05-11-2025 08:10", StringComparison.Ordinal),
+            "Refreshing Date sort places Burnville Gate (20-06-2026) newest and Alchemist Tower (05-11-2025) oldest.");
+
+        await ClickControl(sortToggle31);
+        await Frames(2);
+        Check(sortToggle31.Text == GameText.T("Sort: Name")
+            && slotList31.GetItemText(0).StartsWith(quickPrefix, StringComparison.Ordinal)
+            && slotList31.GetItemText(1).StartsWith(autoPrefix, StringComparison.Ordinal)
+            && slotList31.GetItemText(2).Contains("Alchemist Tower", StringComparison.Ordinal)
+            && slotList31.GetItemText(3).Contains("Burnville Gate", StringComparison.Ordinal)
+            && slotList31.GetItemText(4).Contains("Zebra Bastion", StringComparison.Ordinal),
+            "Clicking SaveSortToggle switches to Sort: Name (A->Z) while keeping Quicksave and Autosave pinned at top.");
+        await SnapWindow("ui-saves-sort-name");
+
+        await ClickControl(sortToggle31);
+        await Frames(2);
+        Check(sortToggle31.Text == GameText.T("Sort: Date"), "Sort toggle returns cleanly to Date mode.");
+        await Tap(Key.Escape);
+        await Frames(2);
+        if (g.Page != "") { await Tap(Key.Escape); await Frames(2); }
     }
 }

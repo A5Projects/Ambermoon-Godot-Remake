@@ -55,50 +55,163 @@ internal static class SettingsPanel
 
             if (tab == 0)
             {
-                Cycle(0, "Window", new[] { "Windowed", "Fullscreen" }, preferences.Fullscreen ? 1 : 0, v => preferences.Fullscreen = v == 1);
-                Cycle(1, "Aspect ratio", new[] { "Full", "16:9" }, preferences.Aspect16x9 ? 1 : 0, v => preferences.Aspect16x9 = v == 1);
-                Cycle(2, "Vertical sync", new[] { "Off", "On" }, preferences.Vsync ? 1 : 0, v => preferences.Vsync = v == 1);
+                const int rowH = 26;
+                const int rowStep = 31;
+                const int totalContentH = 10 * rowStep + 2;
+                bool needsScroll = totalContentH > innerH;
+                Control dispHost = body;
+                int dispW = innerW;
+                if (needsScroll)
+                {
+                    var dispScroll = Put(body, new ScrollContainer
+                    {
+                        Name = "DisplayScroll",
+                        HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+                        VerticalScrollMode = ScrollContainer.ScrollMode.Auto,
+                        FollowFocus = true
+                    }, 0, 0, innerW, innerH);
+                    StoneUi.StyleScrollBar(dispScroll);
+                    dispW = innerW - 18;
+                    var dispContent = new Control
+                    {
+                        Name = "DisplayContent",
+                        CustomMinimumSize = new Vector2(dispW, totalContentH),
+                        Size = new Vector2(dispW, totalContentH),
+                        MouseFilter = Control.MouseFilterEnum.Ignore
+                    };
+                    dispScroll.AddChild(dispContent);
+                    dispHost = dispContent;
+                }
+
+                int y = 0;
+                CycleAt(y, rowH, "Window", new[] { "Windowed", "Fullscreen" }, preferences.Fullscreen ? 1 : 0, v => preferences.Fullscreen = v == 1, host: dispHost, hostWidth: dispW);
+                y += rowStep;
+                CycleAt(y, rowH, "Aspect ratio", new[] { "Full", "16:9" }, preferences.Aspect16x9 ? 1 : 0, v => preferences.Aspect16x9 = v == 1, host: dispHost, hostWidth: dispW);
+                y += rowStep;
+                CycleAt(y, rowH, "Vertical sync", new[] { "Off", "On" }, preferences.Vsync ? 1 : 0, v => preferences.Vsync = v == 1, host: dispHost, hostWidth: dispW);
+                y += rowStep;
                 string autoCapLabel = GameText.German
                     ? $"Auto (≤{ExplorerPreferences.SafeUncappedCeiling} FPS)"
                     : $"Auto (≤{ExplorerPreferences.SafeUncappedCeiling} fps)";
-                Cycle(3, "Frame limit", ExplorerPreferences.Caps.Select(v => v == 0 ? autoCapLabel : $"{v} fps").ToArray(), preferences.Cap, v => preferences.Cap = v);
-                Cycle(4, "3D resolution", new[] { "75%", "100% · native", "125%", "150%" }, preferences.Scale, v => preferences.Scale = v);
-                Cycle(5, "Edge antialiasing", new[] { "Off", "2× MSAA", "4× MSAA" }, preferences.Edges, v => preferences.Edges = v);
-                Cycle(6, "Field of view", ["90%", "95%", "100%", "105%", "110%"], preferences.View.FovSteps + 2, v =>
+                CycleAt(y, rowH, "Frame limit", ExplorerPreferences.Caps.Select(v => v == 0 ? autoCapLabel : $"{v} fps").ToArray(), preferences.Cap, v => preferences.Cap = v, host: dispHost, hostWidth: dispW);
+                y += rowStep;
+                CycleAt(y, rowH, "Field of view", ["90%", "95%", "100%", "105%", "110%"], preferences.View.FovSteps + 2, v =>
                 {
                     preferences.View = preferences.View with { FovSteps = v - 2 };
                     applyFirstPersonView?.Invoke();
-                });
-                Cycle(7, "Town haze", ["Off", "Light", "Medium", "Heavy"], preferences.TownFog, v => preferences.TownFog = v);
-                Cycle(8, "Dungeon GI", ["Standard", "High (SDFGI)"], preferences.DungeonGi ? 1 : 0, v => preferences.DungeonGi = v == 1);
+                }, host: dispHost, hostWidth: dispW);
+                y += rowStep;
+                CycleAt(y, rowH, "Town haze", ["Off", "Light", "Medium", "Heavy"], preferences.TownFog, v => preferences.TownFog = v, host: dispHost, hostWidth: dispW);
+                y += rowStep;
+
+                string[] presetNames = ["Low", "Medium", "High", "Custom"];
+                Action? refreshScale = null;
+                Action? refreshEdges = null;
+                Action? refreshDungeonGi = null;
+
+                CaptionAt(y, rowH, "Quality preset", dispHost, dispW);
+                int presetCtrlLeft = Math.Max(220, dispW - 386);
+                int presetBtnSz = Math.Min(36, rowH - 2);
+                int presetValW = dispW - presetCtrlLeft - presetBtnSz * 2 - 12;
+                var presetVal = StoneUi.Body(dispHost, presetNames[(int)preferences.ResolvedGraphicsPreset],
+                    presetCtrlLeft + presetBtnSz + 6, y, presetValW, rowH, 14, StoneUi.Amber,
+                    wrap: false, align: HorizontalAlignment.Center, valign: VerticalAlignment.Center);
+                presetVal.Name = "GraphicsPresetValue";
+                void RefreshPreset()
+                {
+                    if (GodotObject.IsInstanceValid(presetVal))
+                        presetVal.Text = GameText.T(presetNames[(int)preferences.ResolvedGraphicsPreset]);
+                }
+                void StepPreset(int direction)
+                {
+                    var cur = preferences.ResolvedGraphicsPreset;
+                    GraphicsPreset next = cur == GraphicsPreset.Custom
+                        ? (direction > 0 ? GraphicsPreset.High : GraphicsPreset.Low)
+                        : (GraphicsPreset)(((int)cur + direction + 3) % 3);
+                    preferences.ApplyGraphicsPreset(next);
+                    RefreshPreset();
+                    refreshScale?.Invoke();
+                    refreshEdges?.Invoke();
+                    refreshDungeonGi?.Invoke();
+                    Changed();
+                }
+                StoneUi.BarButton(dispHost, "‹", presetCtrlLeft, y + (rowH - presetBtnSz) / 2, presetBtnSz, presetBtnSz, () => StepPreset(-1),
+                    name: "GraphicsPresetPrevious", fontSize: 16, translate: false);
+                StoneUi.BarButton(dispHost, "›", dispW - presetBtnSz, y + (rowH - presetBtnSz) / 2, presetBtnSz, presetBtnSz, () => StepPreset(1),
+                    name: "GraphicsPresetNext", fontSize: 16, translate: false);
+                y += rowStep;
+
+                (_, refreshScale) = CycleLiveAt(y, rowH, "3D resolution", ["75%", "100% · native", "125%", "150%"],
+                    () => preferences.Scale, v => { preferences.Scale = v; RefreshPreset(); }, host: dispHost, hostWidth: dispW);
+                y += rowStep;
+                (_, refreshEdges) = CycleLiveAt(y, rowH, "Edge antialiasing", ["Off", "2× MSAA", "4× MSAA"],
+                    () => preferences.Edges, v => { preferences.Edges = v; RefreshPreset(); }, host: dispHost, hostWidth: dispW);
+                y += rowStep;
+                (_, refreshDungeonGi) = CycleLiveAt(y, rowH, "Dungeon GI", ["Standard", "High (SDFGI)"],
+                    () => preferences.DungeonGi ? 1 : 0, v => { preferences.DungeonGi = v == 1; RefreshPreset(); }, host: dispHost, hostWidth: dispW);
             }
             if (tab == 1)
             {
-                Level(0, "Mouse sensitivity", .25f, 2.5f, .05f, preferences.Look, v => preferences.Look = v);
-                Cycle(1, "Vertical mouse look", new[] { "Normal", "Inverted" }, preferences.Invert ? 1 : 0, v => preferences.Invert = v == 1);
-                Cycle(2, "Interaction hints", new[] { "Off", "On" }, preferences.InteractionHints ? 1 : 0, v => preferences.InteractionHints = v == 1);
-                Cycle(3, "Quick menu HUD", new[] { "Off", "On" }, preferences.ShowQuickMenu ? 1 : 0, v =>
+                const int rowH = 26;
+                const int rowStep = 31;
+                int totalContentH = hasMouseModeToggle ? 320 : 268;
+                bool needsScroll = totalContentH > innerH;
+                Control ctrlHost = body;
+                int ctrlW = innerW;
+                if (needsScroll)
+                {
+                    var ctrlScroll = Put(body, new ScrollContainer
+                    {
+                        Name = "ControlsScroll",
+                        HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+                        VerticalScrollMode = ScrollContainer.ScrollMode.Auto,
+                        FollowFocus = true
+                    }, 0, 0, innerW, innerH);
+                    StoneUi.StyleScrollBar(ctrlScroll);
+                    ctrlW = innerW - 18;
+                    var ctrlContent = new Control
+                    {
+                        Name = "ControlsContent",
+                        CustomMinimumSize = new Vector2(ctrlW, totalContentH),
+                        Size = new Vector2(ctrlW, totalContentH),
+                        MouseFilter = Control.MouseFilterEnum.Ignore
+                    };
+                    ctrlScroll.AddChild(ctrlContent);
+                    ctrlHost = ctrlContent;
+                }
+
+                int y = 0;
+                LevelAt(y, rowH, "Mouse sensitivity", .25f, 2.5f, .05f, preferences.Look, v => preferences.Look = v, host: ctrlHost, hostWidth: ctrlW);
+                y += rowStep;
+                CycleAt(y, rowH, "Vertical mouse look", new[] { "Normal", "Inverted" }, preferences.Invert ? 1 : 0, v => preferences.Invert = v == 1, host: ctrlHost, hostWidth: ctrlW);
+                y += rowStep;
+                CycleAt(y, rowH, "Interaction hints", new[] { "Off", "On" }, preferences.InteractionHints ? 1 : 0, v => preferences.InteractionHints = v == 1, host: ctrlHost, hostWidth: ctrlW);
+                y += rowStep;
+                CycleAt(y, rowH, "Quick menu HUD", new[] { "Off", "On" }, preferences.ShowQuickMenu ? 1 : 0, v =>
                 {
                     preferences.ShowQuickMenu = v == 1;
                     applyHud?.Invoke();
-                });
-                Cycle(4, "Quick menu scale", new[] { "1.0×", "1.5×" }, preferences.QuickUiScale, v =>
+                }, host: ctrlHost, hostWidth: ctrlW);
+                y += rowStep;
+                CycleAt(y, rowH, "Quick menu scale", new[] { "1.0×", "1.5×" }, preferences.QuickUiScale, v =>
                 {
                     preferences.QuickUiScale = v;
                     applyHud?.Invoke();
-                });
-                Cycle(5, "Vertical look range", ["Free", "Fixed", "±20°"], (int)preferences.View.Pitch, v =>
+                }, host: ctrlHost, hostWidth: ctrlW);
+                y += rowStep;
+                CycleAt(y, rowH, "Vertical look range", ["Free", "Fixed", "±20°"], (int)preferences.View.Pitch, v =>
                 {
                     preferences.View = preferences.View with { Pitch = (PitchLimit)v };
                     applyFirstPersonView?.Invoke();
-                });
+                }, host: ctrlHost, hostWidth: ctrlW);
+                y += rowStep;
+
                 if (hasMouseModeToggle)
                 {
-                    int top = RowTop(6);
-                    int h = RowStep() - 4;
-                    CaptionAt(top, h, "First-person mouse");
-                    int ctrlLeft = Math.Max(220, innerW - 386);
-                    int btnW = innerW - ctrlLeft;
+                    const int mouseRowH = 28;
+                    CaptionAt(y, mouseRowH, "First-person mouse", ctrlHost, ctrlW, drawRule: false);
+                    int ctrlLeft = Math.Max(220, ctrlW - 386);
+                    int btnW = ctrlW - ctrlLeft;
                     Button? mouseBtn = null;
                     void RefreshMouseBtn(bool free)
                     {
@@ -110,8 +223,8 @@ internal static class SettingsPanel
                         mouseBtn.AddThemeColorOverride("font_color", free ? StoneUi.Amber : StoneUi.Ivory);
                     }
                     bool initialFree = getFreeMouse!();
-                    mouseBtn = StoneUi.BarButton(body, initialFree ? "Free cursor (click mode)" : "Mouse look (3D)",
-                        ctrlLeft, top + 1, btnW, h - 2, () =>
+                    mouseBtn = StoneUi.BarButton(ctrlHost, initialFree ? "Free cursor (click mode)" : "Mouse look (3D)",
+                        ctrlLeft, y + 1, btnW, mouseRowH - 2, () =>
                         {
                             bool next = !getFreeMouse!();
                             setFreeMouse!(next);
@@ -123,9 +236,58 @@ internal static class SettingsPanel
                         fontSize: 13);
                     RefreshMouseBtn(initialFree);
                     string toggleKey = preferences.Bindings.PrimaryLabel(BindAction.FreeMouseToggle);
-                    StoneUi.Body(body, GameText.F($"Hotkey: {toggleKey} in 3D view — switch back to Mouse look anytime."),
-                        0, top + h + 5, innerW, 16, 11, StoneUi.Muted, wrap: false, translate: false);
+                    StoneUi.Body(ctrlHost, GameText.F($"Hotkey: {toggleKey} in 3D view — switch back to Mouse look anytime."),
+                        0, y + mouseRowH + 2, ctrlW, 16, 11, StoneUi.Muted, wrap: false, translate: false);
+                    StoneUi.Rule(ctrlHost, 0, y + mouseRowH + 20, ctrlW, new Color(StoneUi.Brass.R, StoneUi.Brass.G, StoneUi.Brass.B, 0.20f));
+                    y += mouseRowH + 24;
                 }
+
+                static string ControllerSummaryText(bool enabled) => enabled
+                    ? "LS Move/Cursor · RS Look/Scroll · LB Wheel · A Select · B Back · X Pick/Drop · Y Alt"
+                    : "All controller inputs are ignored to prevent interference.";
+
+                Label? ctrlSummary = null;
+                Label? ctrlSensCaption = null;
+                HSlider? ctrlSensSlider = null;
+                Label? ctrlSensValue = null;
+                void RefreshControllerState(bool enabled)
+                {
+                    if (ctrlSensSlider != null && GodotObject.IsInstanceValid(ctrlSensSlider))
+                    {
+                        ctrlSensSlider.Editable = enabled;
+                        ctrlSensSlider.FocusMode = enabled ? Control.FocusModeEnum.Click : Control.FocusModeEnum.None;
+                        ctrlSensSlider.Modulate = enabled ? Colors.White : new Color(1f, 1f, 1f, 0.38f);
+                    }
+                    if (ctrlSensCaption != null && GodotObject.IsInstanceValid(ctrlSensCaption))
+                        ctrlSensCaption.AddThemeColorOverride("font_color", enabled ? StoneUi.Ivory : StoneUi.Muted);
+                    if (ctrlSensValue != null && GodotObject.IsInstanceValid(ctrlSensValue))
+                        ctrlSensValue.AddThemeColorOverride("font_color", enabled ? StoneUi.Amber : StoneUi.Muted);
+                    if (ctrlSummary != null && GodotObject.IsInstanceValid(ctrlSummary))
+                        ctrlSummary.Text = GameText.T(ControllerSummaryText(enabled));
+                }
+
+                CycleAt(y, rowH, "Controller support", new[] { "Off", "On" }, preferences.ControllerEnabled ? 1 : 0, v =>
+                {
+                    bool enabled = v == 1;
+                    preferences.ControllerEnabled = enabled;
+                    preferences.ApplyControls();
+                    RefreshControllerState(enabled);
+                }, host: ctrlHost, hostWidth: ctrlW, controlPrefix: "ControllerSupport");
+                y += rowStep;
+
+                (ctrlSensCaption, ctrlSensSlider, ctrlSensValue) = LevelAt(y, rowH, "Controller sensitivity",
+                    0.35f, 2.50f, 0.05f, preferences.ControllerSensitivity, v =>
+                    {
+                        preferences.ControllerSensitivity = v;
+                        preferences.ApplyControls();
+                    }, host: ctrlHost, hostWidth: ctrlW, controlPrefix: "ControllerSensitivity");
+                y += rowStep;
+
+                ctrlSummary = StoneUi.Body(ctrlHost, ControllerSummaryText(preferences.ControllerEnabled),
+                    0, y - 2, ctrlW, 18, 11, StoneUi.Muted, wrap: false);
+                ctrlSummary.Name = "ControllerSummary";
+                ctrlSummary.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+                RefreshControllerState(preferences.ControllerEnabled);
             }
             if (tab == 2)
             {
@@ -145,6 +307,33 @@ internal static class SettingsPanel
             }
             if (tab == 4)
             {
+                bool showConsoleRow = openConsole != null && preferences.EffectiveDevTools;
+                int totalContentH = showConsoleRow ? 342 : 302;
+                bool needsScroll = totalContentH > innerH;
+                Control gpHost = body;
+                int gpW = innerW;
+                if (needsScroll)
+                {
+                    var gpScroll = Put(body, new ScrollContainer
+                    {
+                        Name = "GameplayScroll",
+                        HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+                        VerticalScrollMode = ScrollContainer.ScrollMode.Auto,
+                        FollowFocus = true
+                    }, 0, 0, innerW, innerH);
+                    StoneUi.StyleScrollBar(gpScroll);
+                    gpW = innerW - 18;
+                    var gpContent = new Control
+                    {
+                        Name = "GameplayContent",
+                        CustomMinimumSize = new Vector2(gpW, totalContentH),
+                        Size = new Vector2(gpW, totalContentH),
+                        MouseFilter = Control.MouseFilterEnum.Ignore
+                    };
+                    gpScroll.AddChild(gpContent);
+                    gpHost = gpContent;
+                }
+
                 var levels = new[] { CombatDifficulty.Story, CombatDifficulty.Original, CombatDifficulty.Hard };
                 static string DifficultySummary(CombatDifficulty d) => d switch
                 {
@@ -152,8 +341,9 @@ internal static class SettingsPanel
                     CombatDifficulty.Hard => "Stronger enemies (+25%) · Higher miss, break & classic spell fail · 0.5 kg/STR.",
                     _ => "Base enemies · Low miss & break chance · Half spell fail · 1.0 kg/STR carry."
                 };
-                var diffSummary = StoneUi.Body(body, DifficultySummary(preferences.Difficulty), 0, 28, innerW, 24, 11, StoneUi.Muted);
+                var diffSummary = StoneUi.Body(gpHost, DifficultySummary(preferences.Difficulty), 0, 27, gpW, 18, 11, StoneUi.Muted, wrap: false);
                 diffSummary.Name = "DifficultySummary";
+                diffSummary.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
                 CycleAt(0, 26, "Combat difficulty", new[] { "Story", "Normal", "Hard" }, Array.IndexOf(levels, preferences.Difficulty),
                     v =>
                     {
@@ -162,41 +352,45 @@ internal static class SettingsPanel
                         diffSummary.Text = GameText.T(DifficultySummary(levels[v]));
                         for (Node? n = parent; n != null; n = n.GetParent())
                             if (n is Expedition exp) { exp.RefreshParty(); break; }
-                    });
+                    }, host: gpHost, hostWidth: gpW);
 
-                CycleAt(54, 26, "Combat speed", ExplorerPreferences.BattleSpeedLabels,
+                CycleAt(47, 26, "Combat speed", ExplorerPreferences.BattleSpeedLabels,
                     Math.Clamp(preferences.BattleSpeed, 0, ExplorerPreferences.BattleSpeedLabels.Length - 1),
-                    v => preferences.BattleSpeed = v);
-                StoneUi.Body(body, "Adjusts combat playback and animation speed.", 0, 82, innerW, 14, 11, StoneUi.Muted, wrap: false);
+                    v => preferences.BattleSpeed = v, host: gpHost, hostWidth: gpW);
+                StoneUi.Body(gpHost, "Adjusts combat playback and animation speed.", 0, 74, gpW, 14, 11, StoneUi.Muted, wrap: false);
 
-                CycleAt(100, 26, "Auto-battle rounds", new[] { "Off", "5 rounds", "10 rounds", "15 rounds", "Unlimited" }, preferences.AutoBattleRounds,
-                    v => preferences.AutoBattleRounds = v);
-                StoneUi.Body(body, "Number of consecutive rounds Auto-Battle plays before pausing.", 0, 128, innerW, 14, 11, StoneUi.Muted, wrap: false);
+                CycleAt(92, 26, "Auto-battle rounds", new[] { "Off", "5 rounds", "10 rounds", "15 rounds", "Unlimited" }, preferences.AutoBattleRounds,
+                    v => preferences.AutoBattleRounds = v, host: gpHost, hostWidth: gpW);
+                StoneUi.Body(gpHost, "Number of consecutive rounds Auto-Battle plays before pausing.", 0, 119, gpW, 14, 11, StoneUi.Muted, wrap: false);
 
-                CycleAt(146, 26, "Autosave", new[] { "Off", "10 min", "20 min", "30 min" }, preferences.AutosaveChoiceIndex,
-                    v => preferences.AutosaveMinutes = ExplorerPreferences.AutosaveChoices[v]);
-                StoneUi.Body(body, "Automatically saves during safe exploration.", 0, 174, innerW, 14, 11, StoneUi.Muted, wrap: false);
+                CycleAt(137, 26, "Autosave", new[] { "Off", "10 min", "20 min", "30 min" }, preferences.AutosaveChoiceIndex,
+                    v => preferences.AutosaveMinutes = ExplorerPreferences.AutosaveChoices[v], host: gpHost, hostWidth: gpW);
+                StoneUi.Body(gpHost, "Automatically saves during safe exploration.", 0, 164, gpW, 14, 11, StoneUi.Muted, wrap: false);
 
-                CycleAt(192, 26, "Shared gold & rations", new[] { "Off", "On" }, preferences.GlobalFunds ? 1 : 0, v =>
+                CycleAt(182, 26, "Level-up popup", new[] { "Off", "On" }, preferences.LevelUpPopup ? 1 : 0,
+                    v => preferences.LevelUpPopup = v == 1, host: gpHost, hostWidth: gpW, controlPrefix: "LevelUpPopup");
+                StoneUi.Body(gpHost, "Show celebratory level-up window after gaining a level.", 0, 209, gpW, 14, 11, StoneUi.Muted, wrap: false);
+
+                CycleAt(227, 26, "Shared gold & rations", new[] { "Off", "On" }, preferences.GlobalFunds ? 1 : 0, v =>
                 {
                     preferences.GlobalFunds = v == 1;
                     preferences.ApplyGameplay();
-                });
-                StoneUi.Body(body, "Traders split gold roughly equally across the party and camping shares all carried rations.",
-                    0, 220, innerW, 24, 11, StoneUi.Muted);
+                }, host: gpHost, hostWidth: gpW);
+                StoneUi.Body(gpHost, "Traders split gold roughly equally across the party and camping shares all carried rations.",
+                    0, 254, gpW, 16, 11, StoneUi.Muted, wrap: false);
 
-                CycleAt(246, 26, "Developer tools", new[] { "Off", "On" }, preferences.DevTools ? 1 : 0, v =>
+                CycleAt(274, 26, "Developer tools", new[] { "Off", "On" }, preferences.DevTools ? 1 : 0, v =>
                 {
                     preferences.DevTools = v == 1;
                     Callable.From(() => { if (active == 4 && GodotObject.IsInstanceValid(body)) Choose(4, force: true); }).CallDeferred();
-                });
+                }, host: gpHost, hostWidth: gpW);
 
-                if (openConsole != null && preferences.EffectiveDevTools)
+                if (showConsoleRow)
                 {
-                    int consoleY = Math.Min(308, Math.Max(280, innerH - 34));
-                    StoneUi.Body(body, "Developer console", 0, consoleY, Math.Min(250, innerW / 2 - 20), 30, 14, StoneUi.Ivory,
+                    int consoleY = 310;
+                    StoneUi.Body(gpHost, "Developer console", 0, consoleY, Math.Min(250, gpW / 2 - 20), 30, 14, StoneUi.Ivory,
                         wrap: false, valign: VerticalAlignment.Center);
-                    StoneUi.BarButton(body, "Console   F11", innerW - 196, consoleY, 196, 30, openConsole,
+                    StoneUi.BarButton(gpHost, "Console   F11", gpW - 196, consoleY, 196, 30, openConsole!,
                         name: "GameplayConsole", tip: "Open developer console (F11)");
                 }
             }
@@ -368,67 +562,86 @@ internal static class SettingsPanel
         void Changed()
         {
             if (active == 0) applyDisplay();
+            if (active == 1) preferences.ApplyControls();
             if (active == 3) preferences.ApplyVolume();
             if (preferences.Save() != Error.Ok) report("Could not save options");
         }
 
-        int RowStep() => active == 0 ? Math.Clamp((bh - 24) / 9, 28, 40)
-            : active == 1 ? (hasMouseModeToggle ? Math.Clamp((bh - 42) / 7, 34, 41) : Math.Clamp((bh - 24) / 6, 36, 46))
-            : 46;
+        int RowStep() => 46;
         int RowTop(int row) => row * RowStep();
 
-        void CaptionAt(int top, int h, string title)
+        Label CaptionAt(int top, int h, string title, Control? host = null, int? hostWidth = null, bool drawRule = true)
         {
-            StoneUi.Body(body, title, 0, top, Math.Min(250, innerW / 2 - 20), h, 14, StoneUi.Ivory, wrap: false, valign: VerticalAlignment.Center);
-            StoneUi.Rule(body, 0, top + h + 2, innerW, new Color(StoneUi.Brass.R, StoneUi.Brass.G, StoneUi.Brass.B, 0.20f));
+            var container = host ?? body;
+            int w = hostWidth ?? innerW;
+            var label = StoneUi.Body(container, title, 0, top, Math.Min(250, w / 2 - 20), h, 14, StoneUi.Ivory, wrap: false, valign: VerticalAlignment.Center);
+            if (drawRule)
+                StoneUi.Rule(container, 0, top + h + 2, w, new Color(StoneUi.Brass.R, StoneUi.Brass.G, StoneUi.Brass.B, 0.20f));
+            return label;
         }
 
-        void Caption(int top, string title) => CaptionAt(top, RowStep() - 4, title);
-
-        void CycleAt(int top, int h, string name, string[] choices, int selected, Action<int> change)
+        (Label Value, Action Refresh) CycleLiveAt(int top, int h, string name, string[] choices, Func<int> getSelected, Action<int> change,
+            Control? host = null, int? hostWidth = null, string? controlPrefix = null)
         {
-            CaptionAt(top, h, name);
-            int ctrlLeft = Math.Max(220, innerW - 386);
+            var container = host ?? body;
+            int w = hostWidth ?? innerW;
+            string prefix = controlPrefix ?? name.Replace(" ", "");
+            CaptionAt(top, h, name, container, w);
+            int ctrlLeft = Math.Max(220, w - 386);
             int btnSz = Math.Min(36, h - 2);
-            int valW = innerW - ctrlLeft - btnSz * 2 - 12;
-            var value = StoneUi.Body(body, choices[selected], ctrlLeft + btnSz + 6, top, valW, h, 14, StoneUi.Amber,
+            int valW = w - ctrlLeft - btnSz * 2 - 12;
+            var value = StoneUi.Body(container, choices[Math.Clamp(getSelected(), 0, choices.Length - 1)], ctrlLeft + btnSz + 6, top, valW, h, 14, StoneUi.Amber,
                 wrap: false, align: HorizontalAlignment.Center, valign: VerticalAlignment.Center);
-            value.Name = name.Replace(" ", "") + "Value";
+            value.Name = prefix + "Value";
+            void Refresh()
+            {
+                if (GodotObject.IsInstanceValid(value))
+                    value.Text = GameText.T(choices[Math.Clamp(getSelected(), 0, choices.Length - 1)]);
+            }
             void Adjust(int direction)
             {
-                selected = (selected + direction + choices.Length) % choices.Length;
-                value.Text = GameText.T(choices[selected]);
-                change(selected);
+                int next = (getSelected() + direction + choices.Length) % choices.Length;
+                change(next);
+                Refresh();
                 Changed();
             }
-            StoneUi.BarButton(body, "‹", ctrlLeft, top + (h - btnSz) / 2, btnSz, btnSz, () => Adjust(-1),
-                name: name.Replace(" ", "") + "Previous", fontSize: 16, translate: false);
-            StoneUi.BarButton(body, "›", innerW - btnSz, top + (h - btnSz) / 2, btnSz, btnSz, () => Adjust(1),
-                name: name.Replace(" ", "") + "Next", fontSize: 16, translate: false);
+            StoneUi.BarButton(container, "‹", ctrlLeft, top + (h - btnSz) / 2, btnSz, btnSz, () => Adjust(-1),
+                name: prefix + "Previous", fontSize: 16, translate: false);
+            StoneUi.BarButton(container, "›", w - btnSz, top + (h - btnSz) / 2, btnSz, btnSz, () => Adjust(1),
+                name: prefix + "Next", fontSize: 16, translate: false);
+            return (value, Refresh);
         }
 
-        void Cycle(int row, string name, string[] choices, int selected, Action<int> change) =>
-            CycleAt(RowTop(row), RowStep() - 4, name, choices, selected, change);
+        void CycleAt(int top, int h, string name, string[] choices, int selected, Action<int> change,
+            Control? host = null, int? hostWidth = null, string? controlPrefix = null) =>
+            CycleLiveAt(top, h, name, choices, () => selected, v => { selected = v; change(v); }, host, hostWidth, controlPrefix);
 
-        void Level(int row, string name, float low, float high, float increment, float initial, Action<float> change)
+        (Label Caption, HSlider Slider, Label Value) LevelAt(int top, int h, string name, float low, float high, float increment, float initial,
+            Action<float> change, Control? host = null, int? hostWidth = null, string? controlPrefix = null)
         {
-            int top = RowTop(row);
-            int h = RowStep() - 4;
-            Caption(top, name);
-            int ctrlLeft = Math.Max(220, innerW - 386);
-            int sliderW = innerW - ctrlLeft - 84;
-            var slider = Put(body, new HSlider
+            var container = host ?? body;
+            int w = hostWidth ?? innerW;
+            string prefix = controlPrefix ?? name.Replace(" ", "");
+            var caption = CaptionAt(top, h, name, container, w);
+            int ctrlLeft = Math.Max(220, w - 386);
+            int sliderW = w - ctrlLeft - 84;
+            var slider = Put(container, new HSlider
             {
                 MinValue = low, MaxValue = high, Step = increment, Value = initial,
                 FocusMode = Control.FocusModeEnum.Click
             }, ctrlLeft, top + (h - 22) / 2, sliderW, 22);
-            slider.Name = name.Replace(" ", "") + "Slider";
+            slider.Name = prefix + "Slider";
             slider.AddThemeStyleboxOverride("slider", Box(new Color("#1d1f19"), new Color("#656757")));
             slider.AddThemeStyleboxOverride("grabber_area", Box(new Color("#8f7843"), StoneUi.Amber));
-            var value = StoneUi.Body(body, $"{initial:P0}", innerW - 76, top, 76, h, 14, StoneUi.Amber,
+            var value = StoneUi.Body(container, $"{initial:P0}", w - 76, top, 76, h, 14, StoneUi.Amber,
                 wrap: false, translate: false, align: HorizontalAlignment.Right, valign: VerticalAlignment.Center);
+            value.Name = prefix + "Value";
             slider.ValueChanged += amount => { value.Text = $"{amount:P0}"; change((float)amount); Changed(); };
+            return (caption, slider, value);
         }
+
+        void Level(int row, string name, float low, float high, float increment, float initial, Action<float> change) =>
+            LevelAt(RowTop(row), RowStep() - 4, name, low, high, increment, initial, change);
 
         for (int i = 0; i < tabs.Length; i++)
         {

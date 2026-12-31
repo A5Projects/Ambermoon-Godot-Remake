@@ -21,6 +21,7 @@ internal enum BindAction
     FreeMouseToggle,
     RadialMenu,
     ToggleQuickMenu,
+    QuickDoubleClick,
 
     // Exploration & Menus
     Inventory,
@@ -79,9 +80,10 @@ internal readonly record struct InputBinding(InputBindingKind Kind, long Code)
         if (Kind == InputBindingKind.Mouse && ev is InputEventMouseButton mb)
             return (long)mb.ButtonIndex == Code && mb.Pressed == pressed;
         if (Kind == InputBindingKind.JoyButton && ev is InputEventJoypadButton jb)
-            return (long)jb.ButtonIndex == Code && jb.Pressed == pressed;
+            return ExplorerPreferences.ControllerInputEnabled && (long)jb.ButtonIndex == Code && jb.Pressed == pressed;
         if (Kind == InputBindingKind.JoyAxis && ev is InputEventJoypadMotion jm && jm.Axis == AxisPart)
         {
+            if (!ExplorerPreferences.ControllerInputEnabled) return false;
             float signed = AxisPositive ? jm.AxisValue : -jm.AxisValue;
             return pressed ? signed >= 0.60f : signed <= 0.25f;
         }
@@ -91,15 +93,31 @@ internal readonly record struct InputBinding(InputBindingKind Kind, long Code)
     internal bool IsHeld()
     {
         if (IsEmpty) return false;
-        return Kind switch
+        switch (Kind)
         {
-            InputBindingKind.Key => Input.IsKeyPressed((Key)Code),
-            InputBindingKind.Mouse => Input.IsMouseButtonPressed((MouseButton)Code),
-            InputBindingKind.JoyButton => Input.IsJoyButtonPressed(0, (JoyButton)Code),
-            InputBindingKind.JoyAxis => (AxisPositive ? Input.GetJoyAxis(0, AxisPart) : -Input.GetJoyAxis(0, AxisPart)) >= 0.55f,
-            _ => false
-        };
+            case InputBindingKind.Key:
+                return Input.IsKeyPressed((Key)Code);
+            case InputBindingKind.Mouse:
+                return Input.IsMouseButtonPressed((MouseButton)Code);
+            case InputBindingKind.JoyButton:
+                if (!ExplorerPreferences.ControllerInputEnabled) return false;
+                foreach (int device in Input.GetConnectedJoypads())
+                    if (Input.IsJoyButtonPressed(device, (JoyButton)Code)) return true;
+                return false;
+            case InputBindingKind.JoyAxis:
+                if (!ExplorerPreferences.ControllerInputEnabled) return false;
+                foreach (int device in Input.GetConnectedJoypads())
+                {
+                    float v = Input.GetJoyAxis(device, AxisPart);
+                    if ((AxisPositive ? v : -v) >= 0.55f) return true;
+                }
+                return false;
+            default:
+                return false;
+        }
     }
+
+    internal bool IsJoypad => Kind is InputBindingKind.JoyButton or InputBindingKind.JoyAxis;
 
     internal InputEvent? ToInputEvent() => Kind switch
     {
@@ -292,6 +310,7 @@ internal sealed class KeyBindings
         new(BindAction.FreeMouseToggle, "Mouse & Quick Menu",     "Free mouse (toggle)",     InputBinding.OfKey(Key.C)),
         new(BindAction.RadialMenu,      "Mouse & Quick Menu",     "Action wheel (hold)",     InputBinding.OfMouse(MouseButton.Middle), null, InputBinding.OfKey(Key.Tab)),
         new(BindAction.ToggleQuickMenu, "Mouse & Quick Menu",     "Toggle quick menu",       InputBinding.OfKey(Key.H),       null,         InputBinding.OfKey(Key.Kp0)),
+        new(BindAction.QuickDoubleClick,"Mouse & Quick Menu",     "Quick action (double-click)", InputBinding.None),
 
         // Exploration & Menus
         new(BindAction.Inventory,       "Exploration & Menus",    "Inventory",               InputBinding.OfKey(Key.I)),
@@ -450,9 +469,12 @@ internal sealed class KeyBindings
             if (!InputMap.HasAction(mapName)) InputMap.AddAction(mapName);
             InputMap.ActionEraseEvents(mapName);
             var (p, s) = Get(meta.Action);
-            if (p.ToInputEvent() is { } ev1) InputMap.ActionAddEvent(mapName, ev1);
-            if (s.ToInputEvent() is { } ev2) InputMap.ActionAddEvent(mapName, ev2);
-            if (LegacyAliasActive(meta.Action, out var alias) && alias.ToInputEvent() is { } evAlias)
+            if ((!p.IsJoypad || ExplorerPreferences.ControllerInputEnabled) && p.ToInputEvent() is { } ev1)
+                InputMap.ActionAddEvent(mapName, ev1);
+            if ((!s.IsJoypad || ExplorerPreferences.ControllerInputEnabled) && s.ToInputEvent() is { } ev2)
+                InputMap.ActionAddEvent(mapName, ev2);
+            if (LegacyAliasActive(meta.Action, out var alias) && (!alias.IsJoypad || ExplorerPreferences.ControllerInputEnabled) &&
+                alias.ToInputEvent() is { } evAlias)
                 InputMap.ActionAddEvent(mapName, evAlias);
         }
     }
@@ -666,6 +688,7 @@ internal static class KeybindCapture
 
         if (ev is InputEventJoypadButton jb)
         {
+            if (!ExplorerPreferences.ControllerInputEnabled) return true;
             if (!jb.Pressed) return true;
             Commit(InputBinding.OfJoyButton(jb.ButtonIndex));
             return true;
@@ -673,6 +696,7 @@ internal static class KeybindCapture
 
         if (ev is InputEventJoypadMotion jm)
         {
+            if (!ExplorerPreferences.ControllerInputEnabled) return true;
             if (MathF.Abs(jm.AxisValue) >= 0.65f)
             {
                 Commit(InputBinding.OfJoyAxis(jm.Axis, jm.AxisValue >= 0f));

@@ -78,7 +78,11 @@ internal sealed class CampaignTransport
     internal string? DismountFailure(WorldMap map,Vector2I cell)
     {
         if(Mode is TravelMode.Walk or TravelMode.Swim) return "There is no transport here.";
-        if(At(map.Id,cell.X,cell.Y)!=null || !Allows(map,cell,TravelMode.Walk) && !Allows(map,cell,TravelMode.Swim))
+        bool requiresDryLand=Mode is TravelMode.Eagle or TravelMode.WitchBroom or TravelMode.Wasp;
+        bool canLand=requiresDryLand
+            ? map.Contains(cell) && Allows(map,cell,TravelMode.Walk) && map.Pose[map.Index(cell)]!=7
+            : Allows(map,cell,TravelMode.Walk) || Allows(map,cell,TravelMode.Swim);
+        if(At(map.Id,cell.X,cell.Y)!=null || !canLand)
             return "There is no landing here.";
         if(ObjectFrame(Mode.ToString())>=0 && !CanSpawn(map.Id,cell.X,cell.Y))
             return "There is no space to leave this transport.";

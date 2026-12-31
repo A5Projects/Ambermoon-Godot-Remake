@@ -87,7 +87,9 @@ internal static partial class NativeSave
     }
     internal static bool IsAdvancedSlot(string slotDirectory)
     {
-        using var file=File.OpenRead(Path.Combine(slotDirectory,Names[1]));
+        string partyChar = NativeSaveSlots.FindFile(slotDirectory, Names[1])
+            ?? throw new FileNotFoundException($"Could not find {Names[1]} in {slotDirectory}.", Path.Combine(slotDirectory, Names[1]));
+        using var file=File.OpenRead(partyChar);
         Span<byte> directory=stackalloc byte[6];
         file.ReadExactly(directory);
         Require(directory[..4].SequenceEqual("AMBR"u8),"Expected an Ambermoon.net party container.");
@@ -103,7 +105,9 @@ internal static partial class NativeSave
         var files=new Dictionary<string,byte[]>();
         foreach(string name in Names)
         {
-            using var file=File.OpenRead(Path.Combine(slotDirectory,name));
+            string filePath = NativeSaveSlots.FindFile(slotDirectory, name)
+                ?? throw new FileNotFoundException($"Could not find {name} in {slotDirectory}.", Path.Combine(slotDirectory, name));
+            using var file=File.OpenRead(filePath);
             Require(file.Length is >0 and <=MaxFile,$"{name} has an invalid size.");
             byte[] data=new byte[(int)file.Length]; file.ReadExactly(data); files[name]=data;
         }

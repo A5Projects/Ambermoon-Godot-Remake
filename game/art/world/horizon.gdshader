@@ -33,7 +33,7 @@ void sky() {
                 textureLod(ridge_painted,vec2(fract(ru+0.024),0.985),0.0).rgb
             )*0.2;
             vec3 mist=mix(foot,ground_color,0.40);
-            COLOR=mix(textureLod(ridge_painted,vec2(ru,0.992),0.0).rgb,mist,smoothstep(0.0,-0.028,elevation));
+            COLOR=mix(textureLod(ridge_painted,vec2(ru,0.992),0.0).rgb,mist,smoothstep(0.0,0.028,-elevation));
         }
     } else {
         float projected=dot(EYEDIR,camera_up)/max(0.001,dot(EYEDIR,camera_axis));

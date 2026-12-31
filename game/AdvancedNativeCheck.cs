@@ -16,6 +16,25 @@ public partial class RouteCheck
             PartyRoster.Get(16).Name=="KASIMIR" && Items.Get(529).Name=="LEONARIA'S JOURNAL",
             "The shipped Advanced initial party, map and expanded item table load together.");
         var root=Directory.CreateDirectory(Path.Combine(_out,"advanced-"+Guid.NewGuid().ToString("N"))).FullName;
+        // HAUS - KELLER. Native (12,14) loses the offset beside the obstacle.
+        var center=new Vector2(11.5f,13.5f);
+        var cellar=start with {Map=276,World=new(276,center.X,center.Y,0,0)};
+        Check(_game.RestoreJourney(cellar),"The partially obstructed cellar tile loads.");
+        var landing=_game.World!.Feet;
+        Check(landing!=center && landing.Floor()==center.Floor() && _game.World.CanSaveHere &&
+            _game.RestoreJourney(cellar) && _game.World.Feet==landing,
+            "The cellar resumes consistently on open ground within the saved tile.");
+        var exact=new Vector2(11.668432f,13.978253f);
+        Check(_game.RestoreJourney(cellar with {World=new(276,exact.X,exact.Y,0,0)}) &&
+            _game.World.Feet==exact,"A precise cellar position is preserved.");
+        Check(Checkpoint.ResolveFeet(center,p=>p.Floor()!=center.Floor())==center &&
+            Checkpoint.ResolveFeet(center,_=>true)==center,
+            "Neither a fully blocked tile nor a clear center causes a move to another tile.");
+        var dungeon=WorldAtlas.Map(276);
+        int wall=Enumerable.Range(0,dungeon.Width*dungeon.Height).First(i=>dungeon.Kind[i]==3);
+        var blocked=new WorldVisit(276,wall%dungeon.Width+.5f,wall/dungeon.Width+.5f,0,0);
+        Check(!_game.RestoreJourney(cellar with {World=blocked}) && _game.World.Feet==exact,
+            "A solid tile rejects the load and leaves the current position intact.");
         var bag=(InventorySlot[])start.Inventory!.Bag.Clone();
         int slot=Array.FindIndex(bag,i=>i.Empty);
         bag[slot]=new(529,1,0,0);
@@ -31,6 +50,11 @@ public partial class RouteCheck
             "The native slot retains the Advanced-only map, companion and journal item.");
         Check(_game.RestoreJourney(loaded) && _game.MapId==map && _game.SelectedMemberId==16 &&
             _game.Journal.Inventory.Bag[slot].Id==529,"The new slot resumes in the Carpenter house with Kasimir selected.");
+        Check(NativeSaveSlots.HasAllNativeFiles(published.Directory) &&
+            NativeSaveSlots.FindFile(published.Directory, "party_char.amb") != null &&
+            NativeSaveSlots.FindFile(published.Directory, "PARTY_DATA.SAV") != null &&
+            NativeSaveSlots.FindFile(published.Directory, "godot-journey.json") != null,
+            "Case-insensitive NativeSaveSlots file lookups locate all Advanced slot files cleanly.");
         var rebuilt=CampaignEdition.ReadOriginal(()=>{
             var initial=NativeSave.InitialCheckpoint();
             const int before=368;

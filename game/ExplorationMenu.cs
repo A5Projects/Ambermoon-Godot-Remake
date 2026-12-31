@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Godot;
 using static Interface;
@@ -378,15 +379,19 @@ public partial class Expedition
     }
 
     private UpdateCheckResult? _infoUpdateResult;
+    private int _infoTab;
 
-    void OpenMenuInfo()
+    void OpenMenuInfo() => OpenMenuInfo(preserveTab: false);
+
+    void OpenMenuInfo(bool preserveTab)
     {
+        if (!preserveTab) _infoTab = 0;
         var (stage, w, h, hover) = BeginStoneOverlay(
             "menu-info",
             "Controls",
             Items.Title(WorldAtlas.Find(MapId)?.Name ?? ""),
             activeRailId: SelectedMemberId,
-            onResize: OpenMenuInfo);
+            onResize: () => OpenMenuInfo(preserveTab: true));
 
         const int pad = 10;
         int pw = w - pad * 2, ph = h - pad * 2;
@@ -461,20 +466,102 @@ public partial class Expedition
             ($"{b.PrimaryLabel(BindAction.ToggleArtwork)} / P / {b.PrimaryLabel(BindAction.ToggleScenery)}", "Artwork / pixels / scenery"), ("F12", "Save screenshot")
         ];
 
-        var listWell = StoneUi.Well(panel, 18, 56, pw - 36, ph - 126);
+        const int infoTabY = 52;
+        const int infoTabH = 28;
+        int infoTabW = Math.Clamp((pw - 42) / 2, 150, 210);
         int lw = pw - 36;
-        int colW = (lw - 32) / 2;
-        int rows = (keys.Length + 1) / 2;
-        int rowH = Math.Clamp((ph - 146) / Math.Max(1, rows), 26, 33);
-        for (int i = 0; i < keys.Length; i++)
+        int lh = Math.Max(220, ph - 156);
+        var listWell = StoneUi.Well(panel, 18, 86, lw, lh);
+        var wellBody = Put(listWell, new Control { Name = "InfoTabBody", MouseFilter = MouseFilterEnum.Ignore }, 0, 0, lw, lh);
+
+        Button? kbTabBtn = null;
+        Button? padTabBtn = null;
+        void SelectInfoTab(int tab)
         {
-            int col = i / rows;
-            int row = i % rows;
-            int x = 14 + col * (colW + 12);
-            int y = 10 + row * rowH;
-            StoneUi.Body(listWell, keys[i].Key, x, y, 166, rowH - 2, 12, StoneUi.Amber, wrap: false);
-            StoneUi.Body(listWell, keys[i].Command, x + 170, y, colW - 174, rowH - 2, 12, StoneUi.Ivory, wrap: false);
+            _infoTab = tab;
+            for (int i = 0; i < 2; i++)
+            {
+                var btn = i == 0 ? kbTabBtn : padTabBtn;
+                if (btn == null || !GodotObject.IsInstanceValid(btn)) continue;
+                bool isSel = tab == i;
+                btn.Disabled = isSel;
+                btn.FocusMode = isSel ? FocusModeEnum.None : FocusModeEnum.All;
+                btn.AddThemeStyleboxOverride("disabled", StoneUi.MakeBarStyle(new Color("#4e4a36"), StoneUi.Amber, true));
+                btn.AddThemeColorOverride("font_disabled_color", StoneUi.Amber);
+            }
+            foreach (Node child in wellBody.GetChildren()) { wellBody.RemoveChild(child); child.QueueFree(); }
+
+            if (tab == 0)
+            {
+                int rows = (keys.Length + 1) / 2;
+                int totalKbH = rows * 22 + 16;
+                bool needsScroll = totalKbH > lh;
+                Control kbHost = wellBody;
+                int kbW = lw;
+                if (needsScroll)
+                {
+                    var kbScroll = Put(wellBody, new ScrollContainer
+                    {
+                        Name = "InfoKeyboardScroll",
+                        HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+                        VerticalScrollMode = ScrollContainer.ScrollMode.Auto,
+                        FollowFocus = true
+                    }, 0, 0, lw, lh);
+                    StoneUi.StyleScrollBar(kbScroll);
+                    kbW = lw - 18;
+                    var kbContent = new Control
+                    {
+                        CustomMinimumSize = new Vector2(kbW, totalKbH),
+                        Size = new Vector2(kbW, totalKbH),
+                        MouseFilter = MouseFilterEnum.Ignore
+                    };
+                    kbScroll.AddChild(kbContent);
+                    kbHost = kbContent;
+                }
+                int colW = (kbW - 32) / 2;
+                int rowH = needsScroll ? 22 : Math.Clamp((lh - 16) / Math.Max(1, rows), 22, 32);
+                int fontSz = rowH < 24 ? 11 : 12;
+                int leftKeyColW = Math.Clamp(colW * 44 / 100, 148, 174);
+                int rightKeyColW = Math.Clamp(colW * 28 / 100, 96, 118);
+                int topPad = Math.Max(6, (lh - rows * rowH) / 2);
+                if (needsScroll) topPad = 8;
+                for (int i = 0; i < keys.Length; i++)
+                {
+                    int col = i / rows;
+                    int row = i % rows;
+                    int x = 14 + col * (colW + 12);
+                    int y = topPad + row * rowH;
+                    int keyColW = col == 0 ? leftKeyColW : rightKeyColW;
+                    var kLbl = StoneUi.Body(kbHost, keys[i].Key, x, y, keyColW, rowH - 2, fontSz, StoneUi.Amber, wrap: false, valign: VerticalAlignment.Center);
+                    kLbl.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+                    var cLbl = StoneUi.Body(kbHost, keys[i].Command, x + keyColW + 6, y, colW - keyColW - 8, rowH - 2, fontSz, StoneUi.Ivory, wrap: false, valign: VerticalAlignment.Center);
+                    cLbl.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+                }
+            }
+            else
+            {
+                int statusBandH = 30;
+                int diagramH = Math.Max(180, lh - statusBandH);
+                var diagram = Put(wellBody, new XboxControllerDiagram(lw, diagramH), 0, 0, lw, diagramH);
+                diagram.Name = "XboxControllerDiagram";
+                StoneUi.Rule(wellBody, 14, lh - statusBandH, lw - 28, new Color(StoneUi.Brass.R, StoneUi.Brass.G, StoneUi.Brass.B, 0.26f));
+                bool padOn = _preferences.ControllerEnabled;
+                string statusKey = padOn
+                    ? "Controller support: On · Change in Options → Controls"
+                    : "Controller support: Off · Change in Options → Controls";
+                var padStatus = StoneUi.Body(wellBody, statusKey, 14, lh - statusBandH + 4, lw - 28, 22, 11,
+                    padOn ? StoneUi.Muted : new Color("#e0b868"),
+                    wrap: false, align: HorizontalAlignment.Center, valign: VerticalAlignment.Center);
+                padStatus.Name = "InfoControllerStatus";
+                padStatus.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+            }
         }
+
+        kbTabBtn = StoneUi.BarButton(panel, "Keyboard", 18, infoTabY, infoTabW, infoTabH, () => SelectInfoTab(0),
+            name: "InfoKeyboardTab", fontSize: 13);
+        padTabBtn = StoneUi.BarButton(panel, "Controller", 18 + infoTabW + 6, infoTabY, infoTabW, infoTabH, () => SelectInfoTab(1),
+            name: "InfoControllerTab", fontSize: 13);
+        SelectInfoTab(_infoTab);
 
         int footBtnX = 18;
         if (dev)
@@ -655,5 +742,312 @@ public partial class Expedition
 
         StoneUi.ActionTile(panel, pw - 98, ph - 64, 80, 52, StoneUi.UiIcon("exit"),
             "Return", ReturnFromMenuPage, hover, name: "Leave", shortcut: "Esc");
+    }
+}
+
+internal sealed partial class XboxControllerDiagram : Control
+{
+    private readonly float _w;
+    private readonly float _h;
+    private readonly float _cx;
+    private readonly float _cy;
+    private readonly float _s;
+    private readonly float _leftEdge;
+    private readonly float _rightEdge;
+    private readonly float _topCalloutMidY;
+
+    private static readonly Color ColYRing = new("#d9a938");
+    private static readonly Color ColYFill = new("#3d341c");
+    private static readonly Color ColYText = new("#f7d87c");
+    private static readonly Color ColXRing = new("#4e95d6");
+    private static readonly Color ColXFill = new("#1d3042");
+    private static readonly Color ColXText = new("#88c7fa");
+    private static readonly Color ColBRing = new("#d65b53");
+    private static readonly Color ColBFill = new("#40211f");
+    private static readonly Color ColBText = new("#f5968f");
+    private static readonly Color ColARing = new("#65b863");
+    private static readonly Color ColAFill = new("#213822");
+    private static readonly Color ColAText = new("#9ee69c");
+
+    private Vector2 Pt(float x, float y) => new(_cx + x * _s, _cy + y * _s);
+
+    public XboxControllerDiagram() : this(820, 330) { }
+
+    internal XboxControllerDiagram(int width, int height)
+    {
+        MouseFilter = MouseFilterEnum.Ignore;
+        _w = Math.Max(460, width);
+        _h = Math.Max(200, height);
+        _cx = _w * 0.5f;
+        _s = Math.Clamp(MathF.Min((_w - 404f) / 264f, (_h - 68f) / 212f), 0.72f, 1.04f);
+        _cy = _h * 0.55f;
+        _leftEdge = _cx - 144f * _s;
+        _rightEdge = _cx + 144f * _s;
+        _topCalloutMidY = Math.Max(22f, _cy - 134f * _s);
+
+        BuildCallouts();
+    }
+
+    private void AddCallout(string id, string keyText, string descKey, Color keyColor, float x, float y, float w, HorizontalAlignment align)
+    {
+        int ix = Mathf.RoundToInt(x);
+        int iy = Mathf.RoundToInt(y);
+        int iw = Math.Max(80, Mathf.RoundToInt(w));
+        int keyFont = _s < 0.85f ? 11 : 12;
+        int descFont = _s < 0.85f ? 10 : 11;
+
+        var box = Put(this, new Control { Name = "PadCallout_" + id, MouseFilter = MouseFilterEnum.Ignore }, ix, iy, iw, 30);
+        var kLbl = StoneUi.Body(box, keyText, 0, 0, iw, 15, keyFont, keyColor, wrap: false, align: align, valign: VerticalAlignment.Center, translate: false);
+        kLbl.Name = "PadCalloutKey_" + id;
+        kLbl.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        var dLbl = StoneUi.Body(box, descKey, 0, 14, iw, 16, descFont, StoneUi.Ivory, wrap: false, align: align, valign: VerticalAlignment.Center, translate: true);
+        dLbl.Name = "PadCalloutDesc_" + id;
+        dLbl.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+    }
+
+    private void BuildCallouts()
+    {
+        const float outerPad = 14f;
+        float leftW = Math.Max(110f, _leftEdge - 10f - outerPad);
+        float rightX = _rightEdge + 10f;
+        float rightW = Math.Max(110f, _w - outerPad - rightX);
+
+        // Top-center callouts (Back & Start) — aligned dead-center with key title line
+        float topY = _topCalloutMidY - 8f;
+        float topHalfW = Math.Min(195f, _cx - 34f * _s - outerPad);
+        AddCallout("Back", "Back", "Quest journal", StoneUi.Amber, _cx - 34f * _s - topHalfW, topY, topHalfW, HorizontalAlignment.Right);
+        AddCallout("Start", "Start", "Party menu / Close", StoneUi.Amber, _cx + 34f * _s, topY, topHalfW, HorizontalAlignment.Left);
+
+        // Left column callouts (4 rows, zero crossed lines)
+        AddCallout("LT", "LT / RT", "Switch character / Precision", StoneUi.Amber, outerPad, _cy - 84f * _s - 8f, leftW, HorizontalAlignment.Right);
+        AddCallout("LB", "LB", "Action wheel / Menu tabs", StoneUi.Amber, outerPad, _cy - 40f * _s - 8f, leftW, HorizontalAlignment.Right);
+        AddCallout("LS", "LS · L3", "Move & Cursor · Toggle sprint", StoneUi.Amber, outerPad, _cy + 8f * _s - 8f, leftW, HorizontalAlignment.Right);
+        AddCallout("DPad", "D-Pad", "Walk / Fine cursor", StoneUi.Amber, outerPad, _cy + 58f * _s - 8f, leftW, HorizontalAlignment.Right);
+
+        // Right column callouts (6 rows, color-matched to Xbox face buttons, zero crossed lines)
+        AddCallout("RB", "RB", "Context menu toggle / Tabs", StoneUi.Amber, rightX, _cy - 84f * _s - 8f, rightW, HorizontalAlignment.Left);
+        AddCallout("Y", "Y", "Map / Right-click", ColYText, rightX, _cy - 50f * _s - 8f, rightW, HorizontalAlignment.Left);
+        AddCallout("B", "B", "Cancel / Back", ColBText, rightX, _cy - 18f * _s - 8f, rightW, HorizontalAlignment.Left);
+        AddCallout("A", "A", "Interact / Select", ColAText, rightX, _cy + 14f * _s - 8f, rightW, HorizontalAlignment.Left);
+        AddCallout("X", "X", "Inventory / Pick & Drop", ColXText, rightX, _cy + 48f * _s - 8f, rightW, HorizontalAlignment.Left);
+        AddCallout("RS", "RS · R3", "Look & Scroll · Quick double-click", StoneUi.Amber, rightX, _cy + 84f * _s - 8f, rightW, HorizontalAlignment.Left);
+    }
+
+    private static void AddCubic(List<Vector2> dst, Vector2 p0, Vector2 p1, Vector2 p2, Vector2 p3, int steps, bool includeStart)
+    {
+        for (int i = includeStart ? 0 : 1; i <= steps; i++)
+        {
+            float t = i / (float)steps;
+            float u = 1f - t;
+            dst.Add(u * u * u * p0 + 3f * u * u * t * p1 + 3f * u * t * t * p2 + t * t * t * p3);
+        }
+    }
+
+    private Vector2[] BuildBodyPolygon(float inset = 0f, Vector2 offset = default)
+    {
+        float k = 1f - inset;
+        var right = new List<Vector2>(40);
+        AddCubic(right, new(0f, -68f), new(44f, -68f), new(86f, -66f), new(106f, -42f), 10, includeStart: true);
+        AddCubic(right, new(106f, -42f), new(124f, -18f), new(132f, 34f), new(122f, 82f), 10, includeStart: false);
+        AddCubic(right, new(122f, 82f), new(116f, 102f), new(96f, 110f), new(82f, 100f), 8, includeStart: false);
+        AddCubic(right, new(82f, 100f), new(66f, 88f), new(52f, 60f), new(0f, 60f), 10, includeStart: false);
+
+        var full = new Vector2[right.Count * 2 - 2];
+        int idx = 0;
+        for (int i = 0; i < right.Count; i++)
+            full[idx++] = Pt(right[i].X * k, right[i].Y * k) + offset;
+        for (int i = right.Count - 2; i >= 1; i--)
+            full[idx++] = Pt(-right[i].X * k, right[i].Y * k) + offset;
+        return full;
+    }
+
+    private Vector2[] ClosedLoop(Vector2[] poly)
+    {
+        var loop = new Vector2[poly.Length + 1];
+        Array.Copy(poly, loop, poly.Length);
+        loop[poly.Length] = poly[0];
+        return loop;
+    }
+
+    private void DrawCenteredText(Font font, Vector2 center, string text, int fontSize, Color color)
+    {
+        var sz = font.GetStringSize(text, HorizontalAlignment.Left, -1, fontSize);
+        float asc = font.GetAscent(fontSize);
+        float dsc = font.GetDescent(fontSize);
+        DrawString(font, new Vector2(center.X - sz.X * 0.5f, center.Y + (asc - dsc) * 0.5f), text, HorizontalAlignment.Left, -1, fontSize, color);
+    }
+
+    private void DrawTrigger(float sign, Font font)
+    {
+        Vector2[] trig =
+        [
+            Pt(sign * 56f, -66f),
+            Pt(sign * 60f, -88f),
+            Pt(sign * 84f, -88f),
+            Pt(sign * 92f, -62f)
+        ];
+        DrawColoredPolygon(trig, new Color("#252720"));
+        DrawPolyline(ClosedLoop(trig), new Color("#7f806c"), 1.3f, true);
+        DrawLine(Pt(sign * 61f, -86.5f), Pt(sign * 83f, -86.5f), new Color(StoneUi.Brass.R, StoneUi.Brass.G, StoneUi.Brass.B, 0.55f), 1.3f, true);
+        DrawCenteredText(font, Pt(sign * 73f, -77f), sign < 0 ? "LT" : "RT", Math.Max(8, Mathf.RoundToInt(9 * _s)), StoneUi.Muted);
+    }
+
+    private void DrawBumper(float sign, Font font)
+    {
+        Vector2[] bump =
+        [
+            Pt(sign * 49f, -72f),
+            Pt(sign * 77f, -70f),
+            Pt(sign * 103f, -56f),
+            Pt(sign * 97f, -46f),
+            Pt(sign * 73f, -58f),
+            Pt(sign * 49f, -60f)
+        ];
+        DrawColoredPolygon(bump, new Color("#474a3d"));
+        DrawPolyline(ClosedLoop(bump), StoneUi.BevelHi, 1.35f, true);
+        DrawCenteredText(font, Pt(sign * 73f, -63f), sign < 0 ? "LB" : "RB", Math.Max(8, Mathf.RoundToInt(9 * _s)), StoneUi.Ivory);
+    }
+
+    private void DrawStick(Vector2 center, string label, Font font)
+    {
+        float rOuter = 20.5f * _s;
+        float rCap = 15.5f * _s;
+        float rInner = 10.5f * _s;
+        DrawCircle(center, rOuter, new Color("#20221c"));
+        DrawArc(center, rOuter, 0, Mathf.Tau, 32, new Color("#656757"), 1.2f, true);
+        DrawCircle(center, rCap, new Color("#414438"));
+        DrawArc(center, rCap, 0, Mathf.Tau, 32, StoneUi.Brass, 1.4f, true);
+        DrawCircle(center, rInner, new Color("#2f3229"));
+        DrawArc(center, rInner, 0, Mathf.Tau, 24, new Color("#595b4c"), 1.0f, true);
+        DrawCenteredText(font, center, label, Math.Max(8, Mathf.RoundToInt(9.5f * _s)), StoneUi.Ivory);
+    }
+
+    private void DrawDPad(Vector2 center)
+    {
+        float dishR = 19.5f * _s;
+        float arm = 15.5f * _s;
+        float halfW = 5.2f * _s;
+        DrawCircle(center, dishR, new Color("#22241e"));
+        DrawArc(center, dishR, 0, Mathf.Tau, 32, new Color("#5b5d4e"), 1.2f, true);
+
+        var fill = new Color("#484b3e");
+        var rim = StoneUi.BevelHi;
+        DrawRect(new Rect2(center.X - arm, center.Y - halfW, arm * 2f, halfW * 2f), fill);
+        DrawRect(new Rect2(center.X - halfW, center.Y - arm, halfW * 2f, arm * 2f), fill);
+        Vector2[] crossOutline =
+        [
+            new(center.X - halfW, center.Y - arm), new(center.X + halfW, center.Y - arm),
+            new(center.X + halfW, center.Y - halfW), new(center.X + arm, center.Y - halfW),
+            new(center.X + arm, center.Y + halfW), new(center.X + halfW, center.Y + halfW),
+            new(center.X + halfW, center.Y + arm), new(center.X - halfW, center.Y + arm),
+            new(center.X - halfW, center.Y + halfW), new(center.X - arm, center.Y + halfW),
+            new(center.X - arm, center.Y - halfW), new(center.X - halfW, center.Y - halfW),
+            new(center.X - halfW, center.Y - arm)
+        ];
+        DrawPolyline(crossOutline, rim, 1.2f, true);
+        DrawCircle(center, 3.2f * _s, new Color("#34372d"));
+    }
+
+    private void DrawFaceButton(Vector2 center, string letter, Color fill, Color ring, Color textColor, Font font)
+    {
+        float r = 10.2f * _s;
+        DrawCircle(center + new Vector2(0, 1.2f * _s), r, new Color(0, 0, 0, 0.35f));
+        DrawCircle(center, r, fill);
+        DrawArc(center, r, 0, Mathf.Tau, 28, ring, 1.8f, true);
+        DrawCenteredText(font, center, letter, Math.Max(9, Mathf.RoundToInt(11f * _s)), textColor);
+    }
+
+    private void DrawLeader(Color lineColor, Color dotColor, params Vector2[] points)
+    {
+        if (points.Length < 2) return;
+        DrawPolyline(points, lineColor, 1.25f, true);
+        DrawCircle(points[0], 2.5f * _s, dotColor);
+    }
+
+    public override void _Draw()
+    {
+        var font = GetThemeFont("font", "Label") ?? ThemeDB.FallbackFont;
+
+        // 1. Triggers behind shoulders
+        DrawTrigger(-1f, font);
+        DrawTrigger(1f, font);
+
+        // 2. Controller shadow, sculpted Dusk Stone body & faceplate bevel
+        var shadow = BuildBodyPolygon(0f, new Vector2(0f, 5f * _s));
+        DrawColoredPolygon(shadow, new Color(0f, 0f, 0f, 0.34f));
+
+        var bodyPoly = BuildBodyPolygon();
+        DrawColoredPolygon(bodyPoly, new Color("#35382f"));
+
+        var innerFace = BuildBodyPolygon(0.055f, new Vector2(0f, -1f * _s));
+        DrawColoredPolygon(innerFace, new Color("#3d4036"));
+        DrawPolyline(ClosedLoop(bodyPoly), new Color("#91927d"), 1.8f, true);
+        DrawPolyline(ClosedLoop(innerFace), new Color(StoneUi.Brass.R, StoneUi.Brass.G, StoneUi.Brass.B, 0.22f), 1.0f, true);
+
+        // 3. Curved Bumpers on shoulders
+        DrawBumper(-1f, font);
+        DrawBumper(1f, font);
+
+        // 4. Central Ambermoon Home Medallion
+        var home = Pt(0f, -46f);
+        DrawCircle(home, 12.5f * _s, new Color("#252720"));
+        DrawArc(home, 12.5f * _s, 0, Mathf.Tau, 28, StoneUi.Brass, 1.4f, true);
+        DrawArc(home, 7.5f * _s, -Mathf.Pi * 0.72f, Mathf.Pi * 0.72f, 20, StoneUi.Amber, 1.7f, true);
+        DrawCircle(home + new Vector2(1.5f * _s, 0f), 2.3f * _s, new Color(StoneUi.Amber.R, StoneUi.Amber.G, StoneUi.Amber.B, 0.55f));
+
+        // 5. Back (View) & Start (Menu) center buttons
+        var backPos = Pt(-26f, -24f);
+        var startPos = Pt(26f, -24f);
+        float pillR = 7.5f * _s;
+        foreach (var p in new[] { backPos, startPos })
+        {
+            DrawCircle(p, pillR, new Color("#282b23"));
+            DrawArc(p, pillR, 0, Mathf.Tau, 24, StoneUi.BevelHi, 1.2f, true);
+        }
+        // Miniature overlapping squares on Back
+        float u = 2.6f * _s;
+        DrawRect(new Rect2(backPos.X - u * 1.15f, backPos.Y - u * 1.0f, u * 1.5f, u * 1.3f), StoneUi.Ivory, false, 1.0f);
+        DrawRect(new Rect2(backPos.X - u * 0.35f, backPos.Y - u * 0.3f, u * 1.5f, u * 1.3f), StoneUi.Ivory, false, 1.0f);
+        // Miniature 3 menu lines on Start
+        for (int i = -1; i <= 1; i++)
+            DrawLine(new Vector2(startPos.X - u * 1.3f, startPos.Y + i * u * 0.9f),
+                new Vector2(startPos.X + u * 1.3f, startPos.Y + i * u * 0.9f), StoneUi.Ivory, 1.15f, true);
+
+        // 6. Asymmetric Sticks (Upper-Left LS, Lower-Right RS) & Lower-Left D-Pad
+        DrawStick(Pt(-72f, -15f), "LS", font);
+        DrawDPad(Pt(-40f, 38f));
+        DrawStick(Pt(38f, 38f), "RS", font);
+
+        // 7. Upper-Right Xbox Face Buttons (Y / X / B / A)
+        DrawFaceButton(Pt(74f, -40f), "Y", ColYFill, ColYRing, ColYText, font);
+        DrawFaceButton(Pt(53f, -19f), "X", ColXFill, ColXRing, ColXText, font);
+        DrawFaceButton(Pt(95f, -19f), "B", ColBFill, ColBRing, ColBText, font);
+        DrawFaceButton(Pt(74f, 2f), "A", ColAFill, ColARing, ColAText, font);
+
+        // 8. Clean, non-crossing thin brass leader lines from every button to its callout
+        var brassLine = new Color(StoneUi.Brass.R, StoneUi.Brass.G, StoneUi.Brass.B, 0.72f);
+        var brassDot = StoneUi.Amber;
+
+        // Top-Center: Back & Start
+        DrawLeader(brassLine, brassDot, Pt(-26f, -31.5f), new Vector2(_cx - 26f * _s, _topCalloutMidY), new Vector2(_cx - 32f * _s, _topCalloutMidY));
+        DrawLeader(brassLine, brassDot, Pt(26f, -31.5f), new Vector2(_cx + 26f * _s, _topCalloutMidY), new Vector2(_cx + 32f * _s, _topCalloutMidY));
+
+        // Left side: LT / RT, LB, LS · L3, D-Pad
+        DrawLeader(brassLine, brassDot, Pt(-88f, -80f), Pt(-114f, -84f), new Vector2(_leftEdge - 4f, _cy - 84f * _s));
+        DrawLeader(brassLine, brassDot, Pt(-96f, -54f), Pt(-118f, -40f), new Vector2(_leftEdge - 4f, _cy - 40f * _s));
+        DrawLeader(brassLine, brassDot, Pt(-92.5f, -15f), Pt(-116f, 8f), new Vector2(_leftEdge - 4f, _cy + 8f * _s));
+        DrawLeader(brassLine, brassDot, Pt(-59.5f, 38f), Pt(-112f, 58f), new Vector2(_leftEdge - 4f, _cy + 58f * _s));
+
+        // Right side: RB, Y, B, A, X (routed cleanly under A & above RS), RS · R3
+        DrawLeader(brassLine, brassDot, Pt(96f, -54f), Pt(118f, -84f), new Vector2(_rightEdge + 4f, _cy - 84f * _s));
+        DrawLeader(new Color(ColYRing.R, ColYRing.G, ColYRing.B, 0.78f), ColYText,
+            Pt(84.2f, -42f), Pt(114f, -50f), new Vector2(_rightEdge + 4f, _cy - 50f * _s));
+        DrawLeader(new Color(ColBRing.R, ColBRing.G, ColBRing.B, 0.78f), ColBText,
+            Pt(105.2f, -19f), new Vector2(_rightEdge + 4f, _cy - 18f * _s));
+        DrawLeader(new Color(ColARing.R, ColARing.G, ColARing.B, 0.78f), ColAText,
+            Pt(84.2f, 2f), Pt(102f, 14f), new Vector2(_rightEdge + 4f, _cy + 14f * _s));
+        DrawLeader(new Color(ColXRing.R, ColXRing.G, ColXRing.B, 0.78f), ColXText,
+            Pt(53f, -8.8f), Pt(53f, 20f), Pt(114f, 20f), Pt(129f, 48f), new Vector2(_rightEdge + 4f, _cy + 48f * _s));
+        DrawLeader(brassLine, brassDot, Pt(53f, 52f), Pt(112f, 84f), new Vector2(_rightEdge + 4f, _cy + 84f * _s));
     }
 }

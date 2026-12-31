@@ -1,4 +1,4 @@
-param([ValidateSet('route','walk','riddle','art','bed','cellar','house','doors','town','hedge','pixels','aspect','roofs','mouse','screenshots','audio','campaign','world','inventory','story','party','locks','equipment','decisions','combat','combat-screen','blink','swimming','travel','quest-journal','campaign-events','reg-start','encounters','party-packs','visual-fixes','pointer-actions','explore-menu','npc-gait','lighting','chest-loot','instruments','exchange','native-codec','automap','advanced-import','advanced-native','advanced-world','advanced-house-pets','advanced-event-sites','advanced-event-timing','advanced-map-texts','advanced-language','title','floor-effects','ui-fixes','city-cave-visuals','quick-menu')][string]$Mode = 'route',
+param([ValidateSet('route','walk','riddle','art','bed','cellar','house','doors','town','hedge','pixels','aspect','roofs','mouse','screenshots','audio','campaign','world','inventory','story','party','locks','equipment','decisions','combat','combat-screen','blink','swimming','travel','quest-journal','campaign-events','reg-start','encounters','party-packs','visual-fixes','pointer-actions','explore-menu','npc-gait','lighting','chest-loot','instruments','exchange','native-codec','automap','advanced-import','advanced-native','advanced-world','advanced-house-pets','advanced-event-sites','advanced-event-timing','advanced-map-texts','advanced-language','title','floor-effects','ui-fixes','city-cave-visuals','quick-menu','gamepad')][string]$Mode = 'route',
       [ValidateSet(60,120)][int]$Cap = 60,
       [switch]$Headless,
       [switch]$Audible,
@@ -39,7 +39,7 @@ if ($FromProject) {
 }
 if ($Headless) {
     $options = @('--headless') + $options
-    if ($Mode -in 'story','party','equipment','locks','decisions','combat','combat-screen','blink','swimming','travel','quest-journal','campaign-events','reg-start','encounters','party-packs','visual-fixes','pointer-actions','explore-menu','npc-gait','lighting','chest-loot','instruments','exchange','native-codec','automap','advanced-import','advanced-native','advanced-house-pets','advanced-event-sites','advanced-event-timing','advanced-map-texts','advanced-language','floor-effects','ui-fixes','city-cave-visuals') { $options = @('--fixed-fps','60') + $options }
+    if ($Mode -in 'story','party','equipment','locks','decisions','combat','combat-screen','blink','swimming','travel','quest-journal','campaign-events','reg-start','encounters','party-packs','visual-fixes','pointer-actions','explore-menu','npc-gait','lighting','chest-loot','instruments','exchange','native-codec','automap','advanced-import','advanced-native','advanced-house-pets','advanced-event-sites','advanced-event-timing','advanced-map-texts','advanced-language','floor-effects','ui-fixes','city-cave-visuals','gamepad') { $options = @('--fixed-fps','60') + $options }
 }
 if ($Mode -eq 'reg-start') { $options += '--reg' }
 if ($Advanced) { $options += '--advanced' }

@@ -56,7 +56,7 @@ void sky() {
                     textureLod(ridge_painted, vec2(fract(ru + 0.024), 0.985), 0.0).rgb
                 ) * 0.2;
                 vec3 mist = mix(foot, ground_color, 0.40);
-                sky_col = mix(textureLod(ridge_painted, vec2(ru, 0.992), 0.0).rgb, mist, smoothstep(0.0, -0.028, elevation));
+                sky_col = mix(textureLod(ridge_painted, vec2(ru, 0.992), 0.0).rgb, mist, smoothstep(0.0, 0.028, -elevation));
             }
         }
         COLOR = sky_col;

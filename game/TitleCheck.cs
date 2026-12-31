@@ -76,26 +76,26 @@ internal sealed partial class TitleCheck(CampaignHost host,Control picker) : Nod
 
             // Verify UpdateChecker semver/JSON logic + manual-only Title Screen update checks (offline via TestFetchOverride)
             {
-                Check(UpdateChecker.TryParseVersion("v0.4.0",out var v040) &&
-                      UpdateChecker.TryParseVersion("0.4.1",out var v041) &&
-                      UpdateChecker.TryParseVersion("v0.3.1",out var v031) &&
+                Check(UpdateChecker.TryParseVersion("v0.5.0",out var v050) &&
+                      UpdateChecker.TryParseVersion("0.5.1",out var v051) &&
+                      UpdateChecker.TryParseVersion("v0.4.0",out var v040) &&
                       UpdateChecker.TryParseVersion("v1.0.0",out var v100) &&
+                      UpdateChecker.TryParseVersion("v0.6.0-beta",out var v060b) &&
                       UpdateChecker.TryParseVersion("v0.5.0-beta",out var v050b) &&
-                      UpdateChecker.TryParseVersion("v0.4.0-beta",out var v040b) &&
-                      v041.CompareTo(v040)>0 && v031.CompareTo(v040)<0 && v100.CompareTo(v041)>0 &&
-                      v050b.CompareTo(v040)>0 && v040b.CompareTo(v040)<0 && !UpdateChecker.TryParseVersion("bad-tag",out _),
+                      v051.CompareTo(v050)>0 && v040.CompareTo(v050)<0 && v100.CompareTo(v051)>0 &&
+                      v060b.CompareTo(v050)>0 && v050b.CompareTo(v050)<0 && !UpdateChecker.TryParseVersion("bad-tag",out _),
                     "UpdateChecker parses and compares semver tags including prereleases cleanly.");
                 var draftSkip=UpdateChecker.ParseReleasesJson(
-                    """[{"tag_name":"v9.9.9","draft":true,"prerelease":false,"html_url":"https://github.com/A5Projects/Ambermoon-Godot-Remake/releases/tag/v9.9.9"},{"tag_name":"v0.4.0","draft":false,"prerelease":true,"html_url":"https://github.com/A5Projects/Ambermoon-Godot-Remake/releases/tag/v0.4.0"}]""");
-                Check(draftSkip.Status==UpdateStatus.UpToDate && draftSkip.LatestTag=="v0.4.0",
+                    """[{"tag_name":"v9.9.9","draft":true,"prerelease":false,"html_url":"https://github.com/A5Projects/Ambermoon-Godot-Remake/releases/tag/v9.9.9"},{"tag_name":"v0.5.0","draft":false,"prerelease":true,"html_url":"https://github.com/A5Projects/Ambermoon-Godot-Remake/releases/tag/v0.5.0"}]""");
+                Check(draftSkip.Status==UpdateStatus.UpToDate && draftSkip.LatestTag=="v0.5.0",
                     "UpdateChecker skips draft releases and treats current prerelease tag as UpToDate.");
                 var newerPre=UpdateChecker.ParseReleasesJson(
-                    """[{"tag_name":"v0.3.1","draft":false,"prerelease":true,"html_url":"https://github.com/A5Projects/Ambermoon-Godot-Remake/releases/tag/v0.3.1"},{"tag_name":"v0.4.1","draft":false,"prerelease":true,"html_url":"https://github.com/A5Projects/Ambermoon-Godot-Remake/releases/tag/v0.4.1"}]""");
-                Check(newerPre.Status==UpdateStatus.UpdateAvailable && newerPre.LatestTag=="v0.4.1" &&
-                      newerPre.ReleaseUrl=="https://github.com/A5Projects/Ambermoon-Godot-Remake/releases/tag/v0.4.1",
+                    """[{"tag_name":"v0.4.0","draft":false,"prerelease":true,"html_url":"https://github.com/A5Projects/Ambermoon-Godot-Remake/releases/tag/v0.4.0"},{"tag_name":"v0.5.1","draft":false,"prerelease":true,"html_url":"https://github.com/A5Projects/Ambermoon-Godot-Remake/releases/tag/v0.5.1"}]""");
+                Check(newerPre.Status==UpdateStatus.UpdateAvailable && newerPre.LatestTag=="v0.5.1" &&
+                      newerPre.ReleaseUrl=="https://github.com/A5Projects/Ambermoon-Godot-Remake/releases/tag/v0.5.1",
                     "UpdateChecker picks the highest non-draft prerelease tag as UpdateAvailable.");
                 var badUrl=UpdateChecker.ParseReleasesJson(
-                    """[{"tag_name":"v0.5.0","draft":false,"html_url":"https://evil.example/phish"}]""");
+                    """[{"tag_name":"v0.6.0","draft":false,"html_url":"https://evil.example/phish"}]""");
                 Check(badUrl.Status==UpdateStatus.UpdateAvailable && badUrl.ReleaseUrl==UpdateChecker.ReleasesPageUrl,
                     "UpdateChecker sanitizes unexpected release URLs back to the official repository releases page.");
                 Check(UpdateChecker.ParseReleasesJson("not-json").Status==UpdateStatus.Failed &&
@@ -126,7 +126,7 @@ internal sealed partial class TitleCheck(CampaignHost host,Control picker) : Nod
                         await Frames(2);
                     }
 
-                    nextPayload="""[{"tag_name":"v9.9.9","draft":true,"html_url":"https://github.com/A5Projects/Ambermoon-Godot-Remake/releases/tag/v9.9.9"},{"tag_name":"v0.4.0","draft":false,"prerelease":true,"html_url":"https://github.com/A5Projects/Ambermoon-Godot-Remake/releases/tag/v0.4.0"}]""";
+                    nextPayload="""[{"tag_name":"v9.9.9","draft":true,"html_url":"https://github.com/A5Projects/Ambermoon-Godot-Remake/releases/tag/v9.9.9"},{"tag_name":"v0.5.0","draft":false,"prerelease":true,"html_url":"https://github.com/A5Projects/Ambermoon-Godot-Remake/releases/tag/v0.5.0"}]""";
                     await Press("TitleCheckUpdates");
                     await WaitUpdateResult();
                     Check(fetchCount==1 && !updateBtn.Disabled && updateStatus.Visible && updateStatus.Disabled &&
@@ -134,8 +134,8 @@ internal sealed partial class TitleCheck(CampaignHost host,Control picker) : Nod
                           updateStatus.GetGlobalRect().End.X < repoLink.GetGlobalRect().Position.X,
                         $"Title manual check displays localized UpToDate status without overlapping GitHub link ('{updateStatus.Text}').");
 
-                    string sampleTag="v0.4.1";
-                    nextPayload="""[{"tag_name":"v0.4.1","draft":false,"prerelease":true,"html_url":"https://github.com/A5Projects/Ambermoon-Godot-Remake/releases/tag/v0.4.1"}]""";
+                    string sampleTag="v0.5.1";
+                    nextPayload="""[{"tag_name":"v0.5.1","draft":false,"prerelease":true,"html_url":"https://github.com/A5Projects/Ambermoon-Godot-Remake/releases/tag/v0.5.1"}]""";
                     await Press("TitleCheckUpdates");
                     await WaitUpdateResult();
                     Check(fetchCount==2 && !updateBtn.Disabled && updateStatus.Visible && !updateStatus.Disabled &&
@@ -144,7 +144,7 @@ internal sealed partial class TitleCheck(CampaignHost host,Control picker) : Nod
                         $"Title manual check displays clickable UpdateAvailable link without overlapping GitHub link ('{updateStatus.Text}').");
                     await Capture("title-update-available-"+language);
                     await Press("TitleUpdateStatus");
-                    Check(openedUrl=="https://github.com/A5Projects/Ambermoon-Godot-Remake/releases/tag/v0.4.1",
+                    Check(openedUrl=="https://github.com/A5Projects/Ambermoon-Godot-Remake/releases/tag/v0.5.1",
                         "Clicking TitleUpdateStatus opens the exact GitHub release URL.");
 
                     failNext=true;
@@ -163,12 +163,73 @@ internal sealed partial class TitleCheck(CampaignHost host,Control picker) : Nod
             }
 
             await Press("TitleOptions");
+            var presetVal = Find<Label>("GraphicsPresetValue");
+            var resVal = Find<Label>("3DresolutionValue");
+            var edgeVal = Find<Label>("EdgeantialiasingValue");
+            var giVal = Find<Label>("DungeonGIValue");
+            var dispScroll = host.FindChild("DisplayScroll", true, false) as ScrollContainer;
+            if (dispScroll != null) { dispScroll.ScrollVertical = 64; await Frames(); }
+            while (ExplorerPreferences.ForSession().ResolvedGraphicsPreset != GraphicsPreset.High)
+                await Press("GraphicsPresetNext");
+            Check(ExplorerPreferences.ForSession().ResolvedGraphicsPreset == GraphicsPreset.High &&
+                presetVal.Text == GameText.T("High") && resVal.Text == GameText.T("100% · native") &&
+                edgeVal.Text == GameText.T("2× MSAA") && giVal.Text == GameText.T("High (SDFGI)"),
+                $"Title Display Quality preset High shows expected settings ('{presetVal.Text}': '{resVal.Text}', '{edgeVal.Text}', '{giVal.Text}').");
+            await Capture("title-display-high-"+language);
+            await Press("GraphicsPresetNext");
+            Check(ExplorerPreferences.ForSession().ResolvedGraphicsPreset == GraphicsPreset.Low &&
+                presetVal.Text == GameText.T("Low") && resVal.Text == GameText.T("75%") &&
+                edgeVal.Text == GameText.T("Off") && giVal.Text == GameText.T("Standard"),
+                $"Title Quality preset Low updates 3D resolution, AA, and Dungeon GI ('{presetVal.Text}': '{resVal.Text}', '{edgeVal.Text}', '{giVal.Text}').");
+            await Press("GraphicsPresetNext");
+            Check(ExplorerPreferences.ForSession().ResolvedGraphicsPreset == GraphicsPreset.Medium &&
+                presetVal.Text == GameText.T("Medium") && resVal.Text == GameText.T("100% · native") &&
+                edgeVal.Text == GameText.T("2× MSAA") && giVal.Text == GameText.T("Standard"),
+                $"Title Quality preset Medium updates 3D resolution, AA, and Dungeon GI ('{presetVal.Text}': '{resVal.Text}', '{edgeVal.Text}', '{giVal.Text}').");
+            await Press("EdgeantialiasingNext");
+            Check(ExplorerPreferences.ForSession().ResolvedGraphicsPreset == GraphicsPreset.Custom &&
+                presetVal.Text == GameText.T("Custom") && edgeVal.Text == GameText.T("4× MSAA"),
+                $"Manual Edge antialiasing change flips Title Quality preset live to Custom ('{presetVal.Text}', '{edgeVal.Text}').");
+            await Capture("title-display-custom-"+language);
+            await Press("GraphicsPresetNext");
+            Check(ExplorerPreferences.ForSession().ResolvedGraphicsPreset == GraphicsPreset.High &&
+                presetVal.Text == GameText.T("High") && resVal.Text == GameText.T("100% · native") &&
+                edgeVal.Text == GameText.T("2× MSAA") && giVal.Text == GameText.T("High (SDFGI)"),
+                "Cycling Title Quality preset from Custom restores High cleanly.");
             await Press("3DresolutionNext");
+            await Press("3DresolutionPrevious");
             var oldView=ExplorerPreferences.ForSession().View;
             bool wider=oldView.FovSteps<2;
             await Press(wider ? "FieldofviewNext" : "FieldofviewPrevious");
             await Press("ControlsSettings");
             for (int i=0;i<((int)PitchLimit.Fixed-(int)oldView.Pitch+3)%3;i++) await Press("VerticallookrangeNext");
+            var ctrlSupportVal = Find<Label>("ControllerSupportValue");
+            var ctrlSensSlider = Find<HSlider>("ControllerSensitivitySlider");
+            var ctrlSummary = Find<Label>("ControllerSummary");
+            var ctrlContainer = ctrlSummary.GetParent<Control>();
+            Check(ExplorerPreferences.ForSession().ControllerEnabled && ExplorerPreferences.ControllerInputEnabled &&
+                ctrlSupportVal.Text == GameText.T("On") && ctrlSensSlider.Editable &&
+                ctrlSummary.Text == GameText.T("LS Move/Cursor · RS Look/Scroll · LB Wheel · A Select · B Back · X Pick/Drop · Y Alt") &&
+                ctrlSummary.GetGlobalRect().End.Y <= ctrlContainer.GetGlobalRect().End.Y + 1f,
+                $"Title Controls tab defaults to Controller support On with editable slider, unclipped summary, and active gate ('{ctrlSupportVal.Text}': '{ctrlSummary.Text}').");
+            await Capture("title-controls-"+language);
+            ctrlSensSlider.Value = 1.25;
+            await Frames();
+            Check(Mathf.IsEqualApprox(ExplorerPreferences.ForSession().ControllerSensitivity, 1.25f),
+                "Title Controller sensitivity slider persists when adjusted.");
+            await Press("ControllerSupportNext");
+            Check(!ExplorerPreferences.ForSession().ControllerEnabled && !ExplorerPreferences.ControllerInputEnabled &&
+                ctrlSupportVal.Text == GameText.T("Off") && !ctrlSensSlider.Editable &&
+                ctrlSummary.Text == GameText.T("All controller inputs are ignored to prevent interference."),
+                $"Toggling Title Controller support Off disables slider, updates summary, and turns off controller gate ('{ctrlSummary.Text}').");
+            await Capture("title-controls-off-"+language);
+            await Press("ControllerSupportNext");
+            ctrlSensSlider.Value = 1.0;
+            await Frames();
+            Check(ExplorerPreferences.ForSession().ControllerEnabled && ExplorerPreferences.ControllerInputEnabled &&
+                ctrlSupportVal.Text == GameText.T("On") && ctrlSensSlider.Editable &&
+                Mathf.IsEqualApprox(ExplorerPreferences.ForSession().ControllerSensitivity, 1.0f),
+                "Restoring Title Controller support On re-enables slider, controller gate, and 1.0x sensitivity.");
             await Press("SoundSettings");
             Find<HSlider>("MasterSlider").Value=.84;
             Find<HSlider>("MusicSlider").Value=.35;
@@ -197,6 +258,15 @@ internal sealed partial class TitleCheck(CampaignHost host,Control picker) : Nod
             Check(ExplorerPreferences.ForSession().AutosaveMinutes==10,"Gameplay Autosave defaults to 10 min.");
             await Press("AutosaveNext");
             Check(ExplorerPreferences.ForSession().AutosaveMinutes==20,"Gameplay Autosave persists when cycled to 20 min.");
+            var lvlPopVal = Find<Label>("LevelUpPopupValue");
+            Check(ExplorerPreferences.ForSession().LevelUpPopup && lvlPopVal.Text == GameText.T("On"),
+                $"Gameplay Level-up popup defaults to On ('{lvlPopVal.Text}').");
+            await Press("LevelUpPopupNext");
+            Check(!ExplorerPreferences.ForSession().LevelUpPopup && lvlPopVal.Text == GameText.T("Off"),
+                "Cycling Level-up popup toggles cleanly to Off.");
+            await Press("LevelUpPopupNext");
+            Check(ExplorerPreferences.ForSession().LevelUpPopup && lvlPopVal.Text == GameText.T("On"),
+                "Cycling Level-up popup restores On.");
             await Capture("title-gameplay-"+language);
             await Press("AutosavePrevious");
             Check(ExplorerPreferences.ForSession().AutosaveMinutes==10,"Gameplay Autosave returns cleanly to 10 min.");
@@ -325,9 +395,17 @@ internal sealed partial class TitleCheck(CampaignHost host,Control picker) : Nod
             }
             else if (german)
             {
+                NativeSaveBrowser.ResetSortMode();
                 var manual=NativeSave.InitialCheckpoint();
                 manual=manual with {Inventory=manual.Inventory! with {Gold=25}};
-                NativeSaveSlots.Export(manual,PortableSaves.Folder);
+                var s1=NativeSaveSlots.Export(manual,PortableSaves.Folder,"Zitadelle");
+                var manual2=NativeSave.InitialCheckpoint();
+                manual2=manual2 with {Inventory=manual2.Inventory! with {Gold=29}};
+                var s2=NativeSaveSlots.Export(manual2,PortableSaves.Folder,"Alchemistenturm");
+                File.SetLastWriteTimeUtc(Path.Combine(s1.Directory,NativeSave.Names[0]),
+                    DateTime.SpecifyKind(new DateTime(2026,12,30,19,15,0),DateTimeKind.Local).ToUniversalTime());
+                File.SetLastWriteTimeUtc(Path.Combine(s2.Directory,NativeSave.Names[0]),
+                    DateTime.SpecifyKind(new DateTime(2026,6,15,10,20,0),DateTimeKind.Local).ToUniversalTime());
                 var quick=NativeSave.InitialCheckpoint();
                 quick=quick with {Inventory=quick.Inventory! with {Gold=33}};
                 NativeSaveSlots.SaveQuick(quick,PortableSaves.Folder);
@@ -336,12 +414,28 @@ internal sealed partial class TitleCheck(CampaignHost host,Control picker) : Nod
                 NativeSaveSlots.SaveAuto(expected,PortableSaves.Folder);
                 await Press("TitleLoad");
                 var titleSlots=Find<ItemList>("ExchangeSlots");
-                Check(titleSlots.ItemCount==3 &&
-                    !titleSlots.GetItemText(0).Contains("29",StringComparison.Ordinal) &&
-                    !titleSlots.GetItemText(1).Contains("30",StringComparison.Ordinal) &&
-                    titleSlots.GetItemText(2).Contains("01",StringComparison.Ordinal),
-                    "Title Load pins localized Quicksave and Autosave above manual Slot 01.");
+                var titleSort=Find<Button>("SaveSortToggle");
+                Check(titleSlots.ItemCount==4 &&
+                    titleSort.Text==GameText.T("Sort: Date") &&
+                    !titleSlots.GetItemText(0).Contains("Platz 29",StringComparison.Ordinal) &&
+                    !titleSlots.GetItemText(0).Contains("Slot 29",StringComparison.Ordinal) &&
+                    !titleSlots.GetItemText(1).Contains("Platz 30",StringComparison.Ordinal) &&
+                    !titleSlots.GetItemText(1).Contains("Slot 30",StringComparison.Ordinal) &&
+                    titleSlots.GetItemText(2).Contains("Zitadelle",StringComparison.Ordinal) &&
+                    titleSlots.GetItemText(2).Contains("30-12-2026 19:15",StringComparison.Ordinal) &&
+                    titleSlots.GetItemText(3).Contains("Alchemistenturm",StringComparison.Ordinal) &&
+                    titleSlots.GetItemText(3).Contains("15-06-2026 10:20",StringComparison.Ordinal),
+                    "Title Load pins localized Quicksave and Autosave above newest-first manual slots with European dd-MM-yyyy HH:mm timestamps.");
                 await Capture("title-load-"+language);
+                await Press("SaveSortToggle");
+                Check(titleSort.Text==GameText.T("Sort: Name") &&
+                    titleSlots.GetItemText(0).StartsWith(GameText.F($"Quicksave    {""}").TrimEnd(),StringComparison.Ordinal) &&
+                    titleSlots.GetItemText(1).StartsWith(GameText.F($"Autosave    {""}").TrimEnd(),StringComparison.Ordinal) &&
+                    titleSlots.GetItemText(2).Contains("Alchemistenturm",StringComparison.Ordinal) &&
+                    titleSlots.GetItemText(3).Contains("Zitadelle",StringComparison.Ordinal),
+                    "Title Load Sort: Name orders manual saves alphabetically while keeping Quicksave and Autosave pinned on top.");
+                await Capture("title-load-name-"+language);
+                await Press("SaveSortToggle");
                 KeyState(Key.Escape,true); await Frames(1); KeyState(Key.Escape,false); await Frames();
                 await Capture("title-continue-"+language);
                 await Press("TitleContinue");
@@ -374,7 +468,7 @@ internal sealed partial class TitleCheck(CampaignHost host,Control picker) : Nod
                 UpdateChecker.TestFetchOverride=_=>
                 {
                     infoFetches++;
-                    return Task.FromResult("""[{"tag_name":"v0.4.1","draft":false,"prerelease":true,"html_url":"https://github.com/A5Projects/Ambermoon-Godot-Remake/releases/tag/v0.4.1"}]""");
+                    return Task.FromResult("""[{"tag_name":"v0.5.1","draft":false,"prerelease":true,"html_url":"https://github.com/A5Projects/Ambermoon-Godot-Remake/releases/tag/v0.5.1"}]""");
                 };
                 UpdateChecker.TestOpenUrlOverride=u=>infoOpened=u;
                 try
@@ -393,7 +487,7 @@ internal sealed partial class TitleCheck(CampaignHost host,Control picker) : Nod
                     ulong stop=Time.GetTicksMsec()+4000;
                     while ((UpdateChecker.IsChecking || !infoStatus.Visible) && Time.GetTicksMsec()<stop) await Frames(1);
                     await Frames(2);
-                    string sampleTag="v0.4.1";
+                    string sampleTag="v0.5.1";
                     Check(infoFetches==1 && !infoCheck.Disabled && infoStatus.Visible && !infoStatus.Disabled &&
                           infoStatus.Text==GameText.F($"Update available: {sampleTag} — Open") &&
                           !infoCheck.GetGlobalRect().Intersects(infoStatus.GetGlobalRect()) &&
@@ -402,7 +496,7 @@ internal sealed partial class TitleCheck(CampaignHost host,Control picker) : Nod
                         $"In-game Info screen ({language}) shows localized UpdateAvailable link without overlap ('{infoStatus.Text}').");
                     await Capture("info-update-available-"+language);
                     await Press("InfoUpdateStatus");
-                    Check(infoOpened=="https://github.com/A5Projects/Ambermoon-Godot-Remake/releases/tag/v0.4.1",
+                    Check(infoOpened=="https://github.com/A5Projects/Ambermoon-Godot-Remake/releases/tag/v0.5.1",
                         "Clicking InfoUpdateStatus opens the exact GitHub release URL.");
                     await Press("TabMenu");
                 }

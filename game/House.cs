@@ -216,6 +216,7 @@ public partial class House : Node2D
         var direction = Input.IsKeyPressed(Key.Ctrl) ? Vector2I.Zero : new Vector2I(
             Math.Sign(Input.GetAxis("move_left", "move_right")),
             Math.Sign(Input.GetAxis("move_up", "move_down")));
+        if (direction == Vector2I.Zero && !Input.IsKeyPressed(Key.Ctrl)) direction = GamepadController.MoveVector2D();
         if(direction==Vector2I.Zero && !Input.IsKeyPressed(Key.Ctrl)) direction=MouseWalk?.Invoke()??Vector2I.Zero;
         double remaining = Math.Min(0.1, delta);
         double seconds = FirstPersonWalk.IsSprinting ? SprintSeconds : WalkSeconds;
