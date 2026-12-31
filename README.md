@@ -1,11 +1,11 @@
-# Ambermoon Godot Remake 0.4.0 (Beta)
+## Ambermoon Godot Remake
 
-A faithful **Godot 4.7.2 (C# / Forward+ Vulkan)** remake of Thalion Software’s 1993 Amiga RPG classic **Ambermoon** — running the complete **Ambermoon.net Advanced 1.33** campaign in English and German with real-time lighting, all-new, OPTIONAL HD artwork, instant Classic/HD art switching in multiple combinations, modern Dusk Stone UI, and bidirectional **Ambermoon.net** save compatibility.
+**Ambermoon Godot Remake** is a faithful Godot 4.7.2 (C# / Forward+ Vulkan) remake of Thalion Software’s 1993 Amiga RPG classic **Ambermoon**, running the complete **Ambermoon.net Advanced 1.33** campaign in English and German with real-time lighting, all-new optional HD artwork, instant Classic/HD art switching in multiple combinations, modern Dusk Stone UI, and bidirectional **Ambermoon.net** save compatibility.
 
-### Video overview (based on 0.2.0:  https://youtu.be/JyZKY2G84ds )
-> ### This is very much a BETA version, although feature complete. Feel free to report issues, bugs and ideas.
+> ### This is still a BETA version. But there should be no major bugs or any crashes of performance issues anymore.  The game is completely working. All locations, quests and the UI are finished. The game is complete.  Remaining issues should only be minor quest or graphics fixes and UI improvements. Also basic controller support is in work.
+But I have not played through to the very end yet and there might be ways to play quests  that would return issues i don't encounter. Thus still BETA.
 
-> ### This is the next step from my previous, Ambermoon Immersive Edition — a modernized (first person controls, world view size) version based on Ambermoon.net.  Closer to the original game. That is not a beta version (issues still checked and addressed): https://github.com/A5Projects/Ambermoon.net/tree/main
+Previous, Immersive Edition release, based on Ambermoon.net but with better world view and modern controls:  https://github.com/A5Projects/Ambermoon.net/releases (Immersive Edition 1.2.x, saves fully interchangeable) 
 
 ![Ambermoon Title Screen](docs/screenshots/title-screen.png)
 
